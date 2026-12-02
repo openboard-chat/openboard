@@ -1,6 +1,6 @@
 {
   "name": "openboard-cf",
-  "version": "10.0.0",
+  "version": "10.4.0",
   "private": true,
   "description": "信语 OpenBoard — Cloudflare Workers 版本",
   "type": "module",
