@@ -934,15 +934,52 @@ messageRoutes.post('/favorites/emojis/delete', requireAuth, async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-// 版本检查（原项目读取 GitHub Release，这里改为直接返回服务端版本）
+// 版本检查
+//
+// ⚠️ 这个接口踩过和 /notifications 一模一样的坑：前后端字段名对不上，
+//    客户端 `if (body.status === 'success')` 永不成立 → 自动更新从来没弹过。
+//
+//    Android 端（UpdateResponse.kt + UpdateManager.kt）读的是：
+//      status        —— 判成功
+//      latest        —— 用于和当前版本比较，决定弹不弹窗
+//      download_url  —— APK 直链
+//      body          —— 更新说明
+//      url           —— Release 页
+//    而这里以前只返回 version/repo/runtime，一个都对不上。
+//
+//    现在两套字段都返回：Android 用上面那套，第三方/文档用下面那套。
 // ---------------------------------------------------------------------------
 messageRoutes.get('/check_update', async (c) => {
   const e = env(c);
+  // 版本号形如 v10.4.0；统一成一个来源，发版时只改 wrangler.toml 的 CURRENT_VERSION
+  const version = (e.CURRENT_VERSION || 'v10.4.0').trim();
+  const bare = version.replace(/^v/, '');
+  const repo = 'openboard-chat/openboard';
+
+  // ⚠️ 不要用 /releases/latest/download/<文件名>：那个链接要求文件名里不带版本号
+  //    才能跨版本命中，而我们的产物是 OpenBoard-Client-v10.4.0.apk（含版本号）。
+  //    这里直接拼 tag + 精确文件名，发版时只要 CURRENT_VERSION 对了，
+  //    下载地址会跟着自动变，不需要二次维护。
+  const apkUrl = `https://github.com/${repo}/releases/download/${version}/OpenBoard-Client-${version}.apk`;
+
   return c.json({
-    version: e.CURRENT_VERSION || 'v9.0.0',
-    repo: 'openboard-chat/openboard',
+    // —— Android 客户端契约 ——
+    status: 'success',
+    current: version,
+    latest: version,
+    // 客户端自己会用 latest vs 本地版本号比较，这里不给结论，
+    // 避免服务端与客户端算出版本高低不一致时互相打架。
+    has_update: false,
+    download_url: apkUrl,
+    url: `https://github.com/${repo}/releases/latest`,
+    body: `${version} 已发布。详见 Release 页面。`,
+
+    // —— 兼容字段（旧文档、第三方接入、运维探活用）——
+    version,
+    repo,
     runtime: 'cloudflare-workers',
     force_update: false,
+    latest_bare: bare,
   });
 });
 

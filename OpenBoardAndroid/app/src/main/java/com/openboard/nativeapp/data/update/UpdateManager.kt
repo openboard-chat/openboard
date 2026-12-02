@@ -101,9 +101,15 @@ object UpdateManager {
                 if (response.isSuccessful && response.body() != null) {
                     val body = response.body()!!
                     if (body.status == "success") {
-                        val latestVersion = body.latest ?: "v10.0.0"
-                        val rawDownloadUrl = body.downloadUrl ?: "https://github.com/openboard-chat/openboard/releases/download/v10.0.0/app-debug.apk"
-                        val changelog = body.body ?: "OpenBoard V10.0.0 管理员体系上线！"
+                        val latestVersion = body.latest ?: "v10.4.0"
+                        // ⚠️ 兜底不要指向某个具体 APK 文件。以前这里写死
+                        //    releases/download/v10.0.0/app-debug.apk —— 那个 asset 早已不存在，
+                        //    一旦走了兜底就是 404。
+                        //    现在退回 Release 页，配合下面「非 .apk 就用浏览器打开」的分支，
+                        //    至少用户能自己找到包，不会装到一个 HTML。
+                        val rawDownloadUrl = body.downloadUrl
+                            ?: "https://github.com/openboard-chat/openboard/releases/latest"
+                        val changelog = body.body ?: "v10.4.0：新图标、系统公告修复、首屏流量降 82.6%"
                         
                         // Compare version
                         val currentVersion = getAppVersionName(context)
@@ -192,7 +198,17 @@ object UpdateManager {
             val selectedMirror = etMirror.text.toString().trim()
             setSelectedMirror(context, selectedMirror)
             val finalUrl = applyMirror(rawDownloadUrl, selectedMirror)
-            downloadAndInstallApk(context, finalUrl)
+            // 只有指向 .apk 才走下载安装；否则（Release 页 / 其它）交给浏览器，
+            // 避免把网页当安装包下载下来再提示"解析失败"。
+            if (finalUrl.endsWith(".apk", ignoreCase = true)) {
+                downloadAndInstallApk(context, finalUrl)
+            } else {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl)))
+                } catch (e: Exception) {
+                    Toast.makeText(context, "无法打开浏览器，请手动访问 GitHub Releases", Toast.LENGTH_LONG).show()
+                }
+            }
             dialog.dismiss()
         }
         builder.setNegativeButton("稍后再说") { dialog, _ ->

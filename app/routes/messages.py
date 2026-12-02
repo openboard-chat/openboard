@@ -785,10 +785,10 @@ async def check_update():
                 latest_version = latest_tag.replace("v", "").strip()
                 has_update = _ver_tuple(latest_version) > _ver_tuple(current_version)
                 
-                apk_url = f"https://github.com/{Config.REPO_URL}/releases/download/{latest_tag}/app-debug.apk"
+                apk_url = f"https://github.com/{Config.REPO_URL}/releases/download/{latest_tag}/OpenBoard-Client-{latest_tag}.apk"
                 assets = data.get("assets", [])
                 for a in assets:
-                    if a.get("name", "").endswith(".apk"):
+                    if a.get("name", "").endswith(".apk") and "Client" in a.get("name", ""):
                         apk_url = a.get("browser_download_url", apk_url)
                         break
 
@@ -799,19 +799,22 @@ async def check_update():
                     "has_update": has_update,
                     "download_url": apk_url,
                     "url": data.get("html_url", f"https://github.com/{Config.REPO_URL}/releases"),
-                    "body": data.get("body", "V9.0.0 最新版本发布！全平台更新！")
+                    "body": data.get("body", f"{latest_tag} 已发布。"),
                 }
     except Exception:
         pass
 
+    # 兜底：GitHub 不可达（国内常见）时返回本地版本，不能让客户端拿到一个
+    # 不存在的下载地址 —— 以前这里硬编码 v9.0.0/app-debug.apk，那个 asset 早已不存在。
+    cur = Config.CURRENT_VERSION
     return {
         "status": "success",
-        "current": Config.CURRENT_VERSION,
-        "latest": "v9.0.0",
-        "has_update": _ver_tuple("9.0.0") > _ver_tuple(current_version),
-        "download_url": f"https://github.com/{Config.REPO_URL}/releases/download/v9.0.0/app-debug.apk",
-        "url": f"https://github.com/{Config.REPO_URL}/releases",
-        "body": "OpenBoard V9.0.0 跨平台极简群聊框架\n1. 新增 Cloudflare Workers & Pages 部署方案；\n2. 支持离线内置小游戏中心；\n3. 登录设备管理与账号安全；\n4. 全端版本升级。"
+        "current": cur,
+        "latest": cur,
+        "has_update": False,
+        "download_url": f"https://github.com/{Config.REPO_URL}/releases/download/{cur}/OpenBoard-Client-{cur}.apk",
+        "url": f"https://github.com/{Config.REPO_URL}/releases/latest",
+        "body": f"{cur} 已发布。详见 Release 页面。",
     }
 
 @router.get("/favorites/emojis")
