@@ -66,3 +66,6 @@ releases/*/*.apk
 
 # CI 构建产物下载缓存（体积大、可随时重新下载）
 /releases/ci/
+
+# wrangler types 生成的环境类型（每次 deploy 都会重新生成，不入库）
+openboard-cf/worker-configuration.d.ts

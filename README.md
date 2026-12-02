@@ -5,19 +5,39 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-00a67d.svg?logo=fastapi)](https://fastapi.tiangolo.com/)
 [![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers-F6821F.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 
-**信语 (OpenBoard)** 是一个基于 **FastAPI**、**SQLite** 以及 **WebSocket** 构建的现代化极简即时通信平台。
+**信语 (OpenBoard)** 是一个基于 **Cloudflare Workers**（Hono + D1 + R2 + Durable Object）、**WebSocket** 构建的现代化极简即时通信平台，同时保留一套可自托管的 **FastAPI + SQLite** 实现。
 
-当前 **v9.0.0** 聚焦长聊天性能、弱网可靠性、可检索消息、精细群管理和账号安全中心，并同步升级网页、Android、HarmonyOS 与 Flutter 客户端协议。
+当前 **v10.4.0** 聚焦移动端首屏性能、图标体系与前后端契约一致性：首屏传输量下降 82.6%，五个客户端统一新图标，并修掉了 7 个接口因响应结构不一致导致前端静默不渲染的问题。
 
 🌍 **线上体验地址**：[https://liuyan.luojunqi.xyz](https://liuyan.luojunqi.xyz)
 
-> ☁️ **本项目现已提供 Cloudflare 原生版本**（`openboard-cf/`）：后端跑在 Cloudflare Workers 上，
-> 数据库用 D1，文件存 R2，WebSocket 广播交给 Durable Object。**前端与 API 完全兼容**，
-> 已发布的各端客户端无需改动即可对接。详见下方 [☁️ Cloudflare 版本](#-cloudflare-版本-workers) 与 [部署教程](#-部署与使用教程)。
+📦 **下载安装包**：[GitHub Releases](https://github.com/openboard-chat/openboard/releases) —— Android 客户端 / 管理端 / 鸿蒙 HAP / iOS ipa / Windows exe，每个版本附 SHA256 校验和。
+
+> ☁️ **两套后端并存**：`openboard-cf/` 是 Cloudflare Workers 原生实现（线上跑的就是这套）；
+> `app/` 是等价的 FastAPI + SQLite 自托管实现，适合本地部署或不想依赖云服务的场景。
+> **两者 API 完全兼容**，各端客户端无需改动即可分别对接。详见下方 [☁️ Cloudflare 版本](#-cloudflare-版本-workers) 与 [部署教程](#-部署与使用教程)。
 
 ---
 
-## 🚀 V9.0.0 更新说明
+## 🚀 V10.4.0 更新说明
+
+1. **全端统一新图标**：蓝色气泡图标替换旧图标，覆盖 Web（`favicon.ico` / PWA / apple-touch-icon）、Android、HarmonyOS、Flutter 与 Windows。移动端补齐了 adaptive icon 各密度资源（此前 5 个密度目录放的是同一张 256×256，等于没做适配），前景层与背景层用径向拉伸生成，不产生"圆中圆"接缝。
+2. **修复 7 个接口静默失效**：`/api/notifications`（系统公告）、`/api/users`、`/api/favorites/emojis`、`/api/favorites/messages`、`/api/conversation-settings`、`/api/messages/:id/reads`、`/api/user/login-history` 此前返回裸数组，前端按 `{status, data}` 解析，导致 `if` 判断永不成立——**不报错、不崩溃，只是界面空白**。系统公告"加载不出来"就是这个原因。
+3. **首屏传输量 311 KB → 54 KB（-82.6%）**：Tailwind 预编译（397 KB → 28 KB）、Font Awesome 子集化（150 KB → 4 KB，-97.2%）、二维码与表情库改为按需加载（各自 366 KB / 540 KB 不再进首屏）。
+4. **三处稳定性修复**：扫码登录"生成失败"、未登录状态下的 JS 崩溃、图片裂图。
+5. **CF 优选工具排序改进**：不再只按 TCP 握手耗时排序，改为综合评分，剔除"握手 200ms 但整请求 2.2s"这类连上就丢包的假快节点。
+
+### v10.x 版本线
+
+| 版本 | 主题 |
+|---|---|
+| v10.1.0 | 密码自助找回：401/403 响应带 `admin_contact`，前端渲染成可点击联系方式 |
+| v10.2.0 | 自助重置密码扩展到 Android / 鸿蒙 / iOS / Windows；首次产出五端完整安装包 |
+| v10.3.0 | 删除网页管理后台，用户管理、内容审核、数据看板、站点级禁言全部搬进管理端 App |
+| v10.3.1 | 修复时间显示早 8 小时（服务端存 UTC 但出参不带时区标记） |
+| **v10.4.0** | 新图标 + 公告修复 + 首屏流量降 82.6%（当前版本） |
+
+## v9.0.0 更新说明
 
 1. **全端版本号升级**：安卓、鸿蒙、iOS、后端统一升级至 V9.0.0；
 2. **删除了 HMS 依赖**：彻底清理了华为推送服务依赖（因此部署时**不再需要**配置 `HMS_APP_ID` / `HMS_CLIENT_SECRET`）；
