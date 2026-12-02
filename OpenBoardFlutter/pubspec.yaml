@@ -1,6 +1,6 @@
 name: open_board_mobile
 description: OpenBoard cross-platform Flutter client for iOS and Android.
-version: 9.0.0+900
+version: 10.4.0+100400
 
 publish_to: 'none'
 
