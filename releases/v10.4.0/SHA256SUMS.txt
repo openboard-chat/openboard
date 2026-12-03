@@ -1,3 +1,5 @@
-2f93dc43911fed3c29f8c183b4f6981bfb36f3b424101475d771030473074763  OpenBoard-Admin-v10.4.0.apk
-5bb1c7e4ecb1d92103c17324a437741b1a995f623e41758d4aa7f7a8715dff63  OpenBoard-Client-v10.4.0.apk
+6b5da408262f9a80ddf737cb6f367b055d923e855b1f33a3f685a6f6f5adf716  OpenBoard-Admin-v10.4.0.apk
+a724caf9394a3a66179ca6c7139a43291115e7ad9070d66f9cee46e4aa728226  OpenBoard-Client-v10.4.0.apk
+3922df753a128cddd43ecb52cac115b207445b3fa1feb52f34438bf0c89becd1  OpenBoard-Linux-v10.4.0.tar.gz
 c84b0b509a2cedf4ee8091acdbd77beade9fc26dc1d923fbcf10a98903443dd4  OpenBoard-v10.4.0-harmonyos-unsigned.hap
+f5ec2e6f66226b1c5f86a25a8b81eb2fd582bedb64b7a5644fb39a606865ae1a  OpenBoard-Windows-v10.4.0.zip
