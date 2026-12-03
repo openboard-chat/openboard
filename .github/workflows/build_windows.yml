@@ -172,15 +172,21 @@ jobs:
 
           # 说明文件用字符串数组拼，别用 @"..."@ here-string ——
           # 它的结束标记必须顶格写，会把 YAML 的 run: | 块标量截断。
+          #
+          # ⚠️ 文件名必须是纯 ASCII 的 README.txt
+          # Compress-Archive 写 zip 条目名时不一定带 UTF-8 标志位，中文名
+          # 在 Windows 资源管理器里会变成「ф╜┐чФишп┤цШО.txt」这种乱码。
+          # 条目名用 ASCII 就绕开了整个编码问题，内容仍然写中文。
           $lines = @(
-            "OpenBoard 桌面端（Windows）",
+            "OpenBoard Windows 版",
             "版本：$V",
             "",
             "双击 OpenBoard.exe 运行。",
             "首次启动需要系统已安装 WebView2 Runtime",
             "（Win10/11 一般自带；若缺少，程序会提示下载）。"
           )
-          $lines -join "`r`n" | Out-File -Encoding UTF8 "$dir/使用说明.txt"
+          # utf8NoBOM：带 BOM 的话，记事本正常但部分编辑器会显示成 ""
+          $lines -join "`r`n" | Out-File -Encoding utf8NoBOM "$dir/README.txt"
 
           Compress-Archive -Path $dir/* -DestinationPath "$dir.zip" -Force
           Get-Item "$dir.zip" | Format-List Name,Length
