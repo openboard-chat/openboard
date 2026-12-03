@@ -295,7 +295,7 @@ g++ main.cpp resource.o -o OpenBoard.exe -Iwebview2_sdk/build/native/include -lu
 每个版本的所有产物统一放在 `releases/<tag>/`，文件名必须带版本号，然后：
 
 ```bash
-export GH_TOKEN=...                                  # 或预置在 /workspace/.gh_token
+export GH_TOKEN=...                                  # 或预置在 /root/.openboard_gh_token（600 权限）
 bash scripts/publish_release.sh v10.4.0 --dry-run    # 先看清单，不写任何东西
 bash scripts/publish_release.sh v10.4.0              # 发布 / 补齐缺口
 ```

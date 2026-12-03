@@ -41,7 +41,9 @@ DIR="releases/${TAG}"
 [[ -d "$DIR" ]] || { echo "❌ 目录不存在: $DIR"; exit 1; }
 
 GH_TOKEN="${GH_TOKEN:-}"
-if [[ -z "$GH_TOKEN" && -f /workspace/.gh_token ]]; then
+if [[ -z "$GH_TOKEN" && -f /root/.openboard_gh_token ]]; then
+  GH_TOKEN="$(cat /root/.openboard_gh_token)"
+elif [[ -z "$GH_TOKEN" && -f /workspace/.gh_token ]]; then
   GH_TOKEN="$(cat /workspace/.gh_token)"
 fi
 [[ -n "$GH_TOKEN" ]] || { echo "❌ 未提供 GH_TOKEN"; exit 1; }
