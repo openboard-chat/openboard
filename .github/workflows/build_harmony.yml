@@ -20,13 +20,20 @@ name: Build HarmonyOS Client
 #       HARMONY_KEY_PASSWORD    密钥密码
 #       HARMONY_STORE_PASSWORD  证书库密码
 #     配好之后下面的 "Sign HAP" 步骤会自动生效，无需改文件。
+#
+# ⚠️ 为什么不再随 tag 自动触发（2026-12 实测）
+# ---------------------------------------------------------------------------
+# 工具链压缩包 2.0 GB，托管 runner 在海外，从华为云镜像实测只有 ~60 KB/s，
+# 7 分钟下到 25 MB 就被对端断开：
+#     curl: (18) end of response with 2127265937 bytes missing
+# 按这个速率需要 9 小时，而 runner 的排队+执行上限只有 6 小时，**必然失败**。
+# 之前每次打 tag 都会多一个红叉，红得毫无信息量。
+#
+# 鸿蒙包改由本地构建（已备好工具链，25 秒出包）：
+#     bash scripts/build_hap.sh 10.5.0
+# 这个工作流保留手动入口：等哪天 runner 侧网络改善、或接上自建缓存/镜像，
+# 点一下就能用，配置不用重写。
 on:
-  push:
-    tags: [ "v*" ]
-    branches: [ "main", "master" ]
-    paths:
-      - "OpenBoardHarmony/**"
-      - ".github/workflows/build_harmony.yml"
   workflow_dispatch:
 
 permissions:
