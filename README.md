@@ -290,6 +290,36 @@ windres resource.rc -O coff -o resource.o
 g++ main.cpp resource.o -o OpenBoard.exe -Iwebview2_sdk/build/native/include -luser32 -lshell32 -lgdi32 -lole32 -lshlwapi -lversion -mwindows -std=c++17
 ```
 
+### 发版：一条命令上传全部安装包
+
+每个版本的所有产物统一放在 `releases/<tag>/`，文件名必须带版本号，然后：
+
+```bash
+export GH_TOKEN=...                                  # 或预置在 /workspace/.gh_token
+bash scripts/publish_release.sh v10.4.0 --dry-run    # 先看清单，不写任何东西
+bash scripts/publish_release.sh v10.4.0              # 发布 / 补齐缺口
+```
+
+脚本行为：
+
+- 扫描 `releases/<tag>/` 下全部 `*.apk / *.hap / *.ipa / *.exe / *.zip`，没有 `SHA256SUMS.txt` 就自动生成并一起上传
+- Release 不存在时自动创建，正文取该目录的 `RELEASE_NOTES.md`
+- **幂等**：同名附件已存在就跳过，所以「补传漏掉的包」和「首次发布」是同一条命令
+- 上传后逐个比对服务端文件大小，不一致直接报错退出，不会留下半个包
+- 要覆盖同名附件加 `--replace`；`releases/<tag>/.releaseignore` 可以排除冗余压缩包
+
+每次发版必须齐的清单：
+
+| 端 | 文件 | 构建环境 |
+|---|---|---|
+| Android 客户端 | `OpenBoard-Client-vX.Y.Z.apk` | 本机 Gradle（`./gradlew assembleRelease`） |
+| Android 管理端 | `OpenBoard-Admin-vX.Y.Z.apk` | 本机 Gradle |
+| HarmonyOS | `OpenBoard-vX.Y.Z-harmonyos-unsigned.hap` | DevEco Studio / hvigor + HarmonyOS SDK |
+| iOS | `OpenBoard-vX.Y.Z-ios-unsigned.ipa` | macOS + Xcode |
+| Windows | `OpenBoard-vX.Y.Z-windows-exe.zip` | Windows + MSVC / MinGW + WebView2 SDK |
+
+缺哪一端就去补对应构建环境，**不要拿旧版本的包改个名字顶替** —— 版本号对不上会让用户装完以为没更新。
+
 ---
 
 ## 📂 项目结构

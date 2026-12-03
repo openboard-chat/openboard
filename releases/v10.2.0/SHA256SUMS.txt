@@ -1,0 +1,6 @@
+7565db9122273088681ea6c350a645e6a25db11f277e69388602887a11ae7942  OpenBoard-v10.2.0-android-admin.apk
+13f5a3a343fc4e8c6eafd5e3b187e966604e1a6fe39daac30adea462b0f53e5a  OpenBoard-v10.2.0-android-client.apk
+b4a2f8a64ff946e133d891d0adb0284a76b9d15722605649765f252da996086b  OpenBoard-v10.2.0-harmonyos-unsigned.hap
+fe1d637f5b2978876cc42dcfcef5d8230e45deb03dd01c55f10671c632227c96  OpenBoard-v10.2.0-ios-simulator.app.zip
+7ac371cf9fe7c095db2f1a2ebcc7da8ff055b7f411c584dbf3ec0c8e4099d604  OpenBoard-v10.2.0-ios-unsigned.ipa
+8c2184803b133f4e019d429a71e5508ce6b6bd71ed70dde8c35b033256b118b1  OpenBoard-v10.2.0-windows-exe.zip
