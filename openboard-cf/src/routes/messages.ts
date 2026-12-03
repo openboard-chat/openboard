@@ -945,6 +945,7 @@ messageRoutes.post('/favorites/emojis/delete', requireAuth, async (c) => {
 //      download_url  —— APK 直链
 //      body          —— 更新说明
 //      url           —— Release 页
+//      mirror_url    —— 直连失败时的加速兜底完整直链（可选，老客户端忽略也无害）
 //    而这里以前只返回 version/repo/runtime，一个都对不上。
 //
 //    现在两套字段都返回：Android 用上面那套，第三方/文档用下面那套。
@@ -962,6 +963,13 @@ messageRoutes.get('/check_update', async (c) => {
   //    下载地址会跟着自动变，不需要二次维护。
   const apkUrl = `https://github.com/${repo}/releases/download/${version}/OpenBoard-Client-${version}.apk`;
 
+  // 第三方公共加速代理，仅用于官方直连不通的网络环境（实测本机直连 14KB/s，
+  // 走代理 204KB/s，且下载后 SHA256 与官方包逐字节一致）。
+  // ⚠️ 它是第三方免费实例，随时可能限速或下线，所以：
+  //    ① download_url 永远是官方地址，mirror_url 只作为附加选项；
+  //    ② 客户端必须先试官方/用户自选节点，全失败后才退到这里。
+  const mirrorUrl = `https://gh-proxy.com/${apkUrl}`;
+
   return c.json({
     // —— Android 客户端契约 ——
     status: 'success',
@@ -971,6 +979,8 @@ messageRoutes.get('/check_update', async (c) => {
     // 避免服务端与客户端算出版本高低不一致时互相打架。
     has_update: false,
     download_url: apkUrl,
+    // 直连失败时的兜底直链（完整 URL，客户端原样使用即可，不需要再拼前缀）
+    mirror_url: mirrorUrl,
     url: `https://github.com/${repo}/releases/latest`,
     body: `${version} 已发布。详见 Release 页面。`,
 

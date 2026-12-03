@@ -247,21 +247,7 @@ async def post_message(
             "reply_to": data.reply_to,
             "mentions": [m.group(1) for m in re.finditer(r"@([\w]+)", clean_content)],
             "content": clean_content,
-            "time": "刚刚", 
-    msg_id = cursor.lastrowid
-    db.commit()
-    
-    sender_info = db.execute("SELECT nickname, avatar FROM users WHERE username=?", (current_user['username'],)).fetchone()
-    
-    # 5. Broadcast via WebSocket
-    await manager.broadcast({
-        "type": "message",
-        "data": {
-            "id": msg_id,
-            "reply_to": data.reply_to,
-            "mentions": [m.group(1) for m in re.finditer(r"@([\w]+)", clean_content)],
-            "content": clean_content,
-            "time": "刚刚", 
+            "time": "刚刚",
             "nickname": sender_info['nickname'] if sender_info else current_user['nickname'],
             "name": current_user['username'],
             "avatar": sender_info['avatar'] if sender_info else current_user['avatar'],
@@ -275,48 +261,17 @@ async def post_message(
             "edit_expires_in": MESSAGE_EDIT_WINDOW_SECONDS,
             "can_recall": True,
             "recall_expires_in": MESSAGE_RECALL_WINDOW_SECONDS
-    elif data.room_id > 0:
-        # Group Message Push - send to all active devices of group members (including legacy fallback)
-        group = db.execute("SELECT * FROM groups WHERE id=?", (data.room_id,)).fetchone()
-        if group:
-            group_name = group['name']
-            all_push_devices = db.execute("""
-                SELECT u.username, d.push_token 
-                FROM user_devices d JOIN users u ON d.user_id = u.id 
-                WHERE d.push_token IS NOT NULL AND u.username != ?
-                UNION
-                SELECT username, push_token 
-                FROM users 
-                WHERE push_token IS NOT NULL AND username != ? 
-                  AND username NOT IN (SELECT u.username FROM user_devices d JOIN users u ON d.user_id = u.id)
-            """, (current_user['username'], current_user['username'])).fetchall()
-            
-            target_tokens = []
-            for u in all_push_devices:
-                username = u['username']
-                can_view = True
-                if group['view_mode'] == 1:
-                    w_list = [name.strip() for name in (group['white_view'] or '').split(',') if name.strip()]
-                    if username not in w_list:
-                        can_view = False
-                else:
-                    b_list = [name.strip() for name in (group['black_view'] or '').split(',') if name.strip()]
-                    if username in b_list:
-                        can_view = False
-                        
-                if can_view:
-                    target_tokens.append(u['push_token'])
-                    
-            if target_tokens:
-                from app.hms_push import send_hms_push
-                background_tasks.add_task(
-                    send_hms_push,
-                    target_tokens,
-                    f"群【{group_name}】-{sender_nickname}",
-                    body_preview,
-                    data.room_id,
-                    None
-                )
+        }
+    })
+
+    # 6. 离线推送（HMS）
+    #    ⚠️ 2026-12 修复：这里原本有一大段 HMS 推送代码，但存在两个致命问题 ——
+    #    ① 代码被重复粘贴，`msg_id = cursor.lastrowid` 直接插进了 broadcast 的字典里，
+    #       整个 messages.py 因此长期 SyntaxError，Python 版根本 import 不起来；
+    #    ② 它调用 app.hms_push.send_hms_push，而 app/hms_push.py 在本仓库中已不存在，
+    #       依赖的 sender_nickname / body_preview 两个变量也恰好丢失在这段里。
+    #    死代码已移除，消息仍会通过上面的 WebSocket 广播实时送达。
+    #    若将来恢复华为推送，请在此处按新接口重新接入，不要再叠一份广播。
 
     return {
         "status": "success",
@@ -798,6 +753,8 @@ async def check_update():
                     "latest": latest_tag,
                     "has_update": has_update,
                     "download_url": apk_url,
+                    # 官方直连不通时的兜底直链（第三方公共代理，客户端全失败后才用）
+                    "mirror_url": f"https://gh-proxy.com/{apk_url}",
                     "url": data.get("html_url", f"https://github.com/{Config.REPO_URL}/releases"),
                     "body": data.get("body", f"{latest_tag} 已发布。"),
                 }
@@ -807,12 +764,14 @@ async def check_update():
     # 兜底：GitHub 不可达（国内常见）时返回本地版本，不能让客户端拿到一个
     # 不存在的下载地址 —— 以前这里硬编码 v9.0.0/app-debug.apk，那个 asset 早已不存在。
     cur = Config.CURRENT_VERSION
+    fallback_apk = f"https://github.com/{Config.REPO_URL}/releases/download/{cur}/OpenBoard-Client-{cur}.apk"
     return {
         "status": "success",
         "current": cur,
         "latest": cur,
         "has_update": False,
-        "download_url": f"https://github.com/{Config.REPO_URL}/releases/download/{cur}/OpenBoard-Client-{cur}.apk",
+        "download_url": fallback_apk,
+        "mirror_url": f"https://gh-proxy.com/{fallback_apk}",
         "url": f"https://github.com/{Config.REPO_URL}/releases/latest",
         "body": f"{cur} 已发布。详见 Release 页面。",
     }

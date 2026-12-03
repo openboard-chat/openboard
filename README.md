@@ -13,6 +13,16 @@
 
 📦 **下载安装包**：[GitHub Releases](https://github.com/openboard-chat/openboard/releases) —— Android 客户端 / 管理端 / 鸿蒙 HAP / iOS ipa / Windows exe，每个版本附 SHA256 校验和。
 
+> 🚀 **国内网络下载不动 GitHub？** 走第三方加速通道，把 Release 链接原样拼在代理域名后面即可：
+>
+> ```
+> https://gh-proxy.com/https://github.com/openboard-chat/openboard/releases/download/v10.4.0/OpenBoard-Client-v10.4.0.apk
+> ```
+>
+> 实测同一台机器：直连 ~14 KB/s（20 MB 包下不完），经代理 ~204 KB/s（约 100 秒），下载后 SHA256 与官方包逐字节一致。
+> 该代理是对 [WJQSERVER-STUDIO/ghproxy](https://github.com/WJQSERVER-STUDIO/ghproxy) 的公共免费部署，**非本项目基础设施**，可能限速或随时失效；下载后请用 `SHA256SUMS.txt` 校验，不一致就别装。
+> 安卓客户端的「检查更新」已内置同样的兜底逻辑：官方直连失败会自动切到加速通道，再失败才提示手动下载。
+
 > ☁️ **两套后端并存**：`openboard-cf/` 是 Cloudflare Workers 原生实现（线上跑的就是这套）；
 > `app/` 是等价的 FastAPI + SQLite 自托管实现，适合本地部署或不想依赖云服务的场景。
 > **两者 API 完全兼容**，各端客户端无需改动即可分别对接。详见下方 [☁️ Cloudflare 版本](#-cloudflare-版本-workers) 与 [部署教程](#-部署与使用教程)。

@@ -25,19 +25,35 @@ object UpdateManager {
 
     private const val TAG = "UpdateManager"
     private const val PREF_MIRROR_KEY = "custom_github_mirror"
+    private const val DEFAULT_MIRROR = "https://gh-proxy.com/"
 
-    // Default GitHub Mirror candidate list for automatic speed testing
+    // 候选镜像（2026-12 实测）：
+    //   gh-proxy.com      → 206，约 1s 给出首字节，20MB 包 ~200KB/s  ✅
+    //   github.com 直连   → 302 到 release-assets，~14KB/s，基本不可用
+    //   ghproxy.net       → 206 但要 10s+，实测常 403
+    // 已删除：mirror.ghproxy.com / hub.gitmirror.com / kkgithub.com —— 三者实测只剩超时。
     val MIRROR_CANDIDATES = listOf(
-        "Direct (GitHub 官方)" to "https://github.com/",
-        "GhProxy 节点 1" to "https://ghproxy.net/",
-        "GhProxy 节点 2" to "https://mirror.ghproxy.com/",
-        "GitMirror 节点" to "https://hub.gitmirror.com/",
-        "KKGitHub 节点" to "https://kkgithub.com/"
+        "GhProxy 加速" to "https://gh-proxy.com/",
+        "GitHub 官方直连" to "https://github.com/",
+        "GhProxy.net" to "https://ghproxy.net/"
+    )
+
+    // 已下线的节点：老用户 SharedPreferences 里可能还存着，读到就忽略。
+    private val DEAD_MIRRORS = setOf(
+        "https://mirror.ghproxy.com/",
+        "https://hub.gitmirror.com/",
+        "https://kkgithub.com/"
     )
 
     fun getSelectedMirror(context: Context): String {
         val prefs = context.getSharedPreferences("update_prefs", Context.MODE_PRIVATE)
-        return prefs.getString(PREF_MIRROR_KEY, "https://ghproxy.net/") ?: "https://ghproxy.net/"
+        val saved = prefs.getString(PREF_MIRROR_KEY, null)
+        // 旧版本默认值就是 ghproxy.net（当时还能用，现在 403），
+        // 保持原样会让所有老用户卡在这个坏节点上，因此一并迁移。
+        if (saved.isNullOrBlank() || saved in DEAD_MIRRORS || saved == "https://ghproxy.net/") {
+            return DEFAULT_MIRROR
+        }
+        return saved
     }
 
     fun setSelectedMirror(context: Context, mirrorUrl: String) {
@@ -46,44 +62,58 @@ object UpdateManager {
     }
 
     /**
-     * Auto speed-test among mirror candidates and pick the fastest one with lowest latency
+     * Auto speed-test among mirror candidates and pick the fastest one with lowest latency.
+     *
+     * probeUrl 应该是**真实的 APK 地址**：只有真能取到 200/206 才算这个节点可用。
+     * 旧实现探测的是 `{prefix}https://github.com`，而代理对这类路径一律回 404，
+     * 再配上 `code < 500` 的判定 → 一个根本下不了包的节点也会被当成"最快"。
      */
-    fun testMirrorsSpeed(context: Context, onResult: (fastestName: String, fastestUrl: String, latencyMs: Long) -> Unit) {
+    fun testMirrorsSpeed(
+        context: Context,
+        probeUrl: String = "",
+        onResult: (fastestName: String, fastestUrl: String, latencyMs: Long) -> Unit
+    ) {
         CoroutineScope(Dispatchers.IO).launch {
             val client = OkHttpClient.Builder()
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(3, TimeUnit.SECONDS)
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
                 .build()
 
-            var bestUrl = "https://ghproxy.net/"
-            var bestName = "GhProxy 节点 1"
-            var bestLatency = Long.MAX_VALUE
-
-            for ((name, prefix) in MIRROR_CANDIDATES) {
-                val testTarget = if (prefix == "https://github.com/") "https://github.com" else "${prefix}https://github.com"
-                val startTime = System.currentTimeMillis()
-                try {
-                    val req = Request.Builder().url(testTarget).head().build()
-                    val resp = client.newCall(req).execute()
-                    val duration = System.currentTimeMillis() - startTime
-                    if (resp.isSuccessful || resp.code < 500) {
-                        Log.i(TAG, "Mirror $name ($prefix) latency: ${duration}ms")
-                        if (duration < bestLatency) {
-                            bestLatency = duration
-                            bestUrl = prefix
-                            bestName = name
+            // 并发探测，最坏 8s 出结果；串行跑 3 个节点要 20s+，用户早关弹窗了。
+            val results = MIRROR_CANDIDATES.map { (name, prefix) ->
+                async {
+                    val target = if (probeUrl.isBlank()) "https://github.com" else applyMirror(probeUrl, prefix)
+                    val startTime = System.currentTimeMillis()
+                    try {
+                        val req = Request.Builder()
+                            .url(target)
+                            .header("Range", "bytes=0-1023")
+                            .get()
+                            .build()
+                        val resp = client.newCall(req).execute()
+                        val code = resp.code
+                        resp.close()
+                        val duration = System.currentTimeMillis() - startTime
+                        if (code == 200 || code == 206) {
+                            Log.i(TAG, "Mirror $name ok: ${duration}ms")
+                            Triple(name, prefix, duration)
+                        } else {
+                            Log.w(TAG, "Mirror $name unusable: HTTP $code")
+                            null
                         }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Mirror $name failed: ${e.message}")
+                        null
                     }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Mirror $name failed: ${e.message}")
                 }
-            }
+            }.awaitAll().filterNotNull()
 
-            if (bestLatency == Long.MAX_VALUE) {
-                bestLatency = 999
-            }
+            val best = results.minByOrNull { it.third }
+            val bestName = best?.first ?: "GitHub 官方直连"
+            val bestUrl = best?.second ?: "https://github.com/"
+            val bestLatency = best?.third ?: 999
 
-            setSelectedMirror(context, bestUrl)
+            if (best != null) setSelectedMirror(context, bestUrl)
             withContext(Dispatchers.Main) {
                 onResult(bestName, bestUrl, bestLatency)
             }
@@ -109,6 +139,9 @@ object UpdateManager {
                         //    至少用户能自己找到包，不会装到一个 HTML。
                         val rawDownloadUrl = body.downloadUrl
                             ?: "https://github.com/openboard-chat/openboard/releases/latest"
+                        // 服务端附带的加速直链（gh-proxy 完整 URL）。老服务端不返回 → null，
+                        // 此时回退链退化为「用户自选节点 → 自动测速」。
+                        val serverMirrorUrl = body.mirrorUrl
                         val changelog = body.body ?: "v10.4.0：新图标、系统公告修复、首屏流量降 82.6%"
                         
                         // Compare version
@@ -117,7 +150,7 @@ object UpdateManager {
 
                         withContext(Dispatchers.Main) {
                             if (hasUpdate) {
-                                showUpdateDialog(context, latestVersion, changelog, rawDownloadUrl)
+                                showUpdateDialog(context, latestVersion, changelog, rawDownloadUrl, serverMirrorUrl)
                             } else if (!isAutoCheck) {
                                 Toast.makeText(context, "当前已是最新版本 ($currentVersion)", Toast.LENGTH_SHORT).show()
                             }
@@ -139,7 +172,13 @@ object UpdateManager {
         }
     }
 
-    private fun showUpdateDialog(context: Context, version: String, notes: String, rawDownloadUrl: String) {
+    private fun showUpdateDialog(
+        context: Context,
+        version: String,
+        notes: String,
+        rawDownloadUrl: String,
+        serverMirrorUrl: String? = null
+    ) {
         val builder = AlertDialog.Builder(context)
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -178,7 +217,7 @@ object UpdateManager {
             setOnClickListener {
                 text = "⏳ 正在测速中..."
                 isEnabled = false
-                testMirrorsSpeed(context) { bestName, bestUrl, latency ->
+                testMirrorsSpeed(context, rawDownloadUrl) { bestName, bestUrl, latency ->
                     etMirror.setText(bestUrl)
                     text = "⚡ 最快: $bestName (${latency}ms)"
                     isEnabled = true
@@ -201,7 +240,9 @@ object UpdateManager {
             // 只有指向 .apk 才走下载安装；否则（Release 页 / 其它）交给浏览器，
             // 避免把网页当安装包下载下来再提示"解析失败"。
             if (finalUrl.endsWith(".apk", ignoreCase = true)) {
-                downloadAndInstallApk(context, finalUrl)
+                // 第四个参数 originUrl 必须是官方原始地址：回退链要靠它重新拼镜像前缀，
+                // 若传成已拼好前缀的 finalUrl，applyMirror 会原样返回，测速那一步就废了。
+                downloadAndInstallApk(context, finalUrl, serverMirrorUrl, 0, rawDownloadUrl)
             } else {
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl)))
@@ -228,10 +269,16 @@ object UpdateManager {
         }
     }
 
-    private fun downloadAndInstallApk(context: Context, downloadUrl: String) {
+    private fun downloadAndInstallApk(
+        context: Context,
+        downloadUrl: String,
+        serverMirrorUrl: String? = null,
+        attempt: Int = 0,
+        originUrl: String = downloadUrl
+    ) {
         val progressDialog = ProgressDialog(context).apply {
             setTitle("正在下载更新包")
-            setMessage("正在下载新版本 APK，请稍候...")
+            setMessage(if (attempt == 0) "正在下载新版本 APK，请稍候..." else "正在通过备用通道重试（第 $attempt 次）...")
             setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             setCancelable(false)
@@ -249,21 +296,21 @@ object UpdateManager {
                 val resp = client.newCall(req).execute()
 
                 if (!resp.isSuccessful) {
+                    val code = resp.code
+                    resp.close()
                     withContext(Dispatchers.Main) {
                         progressDialog.dismiss()
-                        Toast.makeText(context, "下载失败 (HTTP ${resp.code})，正在尝试备用镜像下载...", Toast.LENGTH_LONG).show()
-                        // Fallback speed test automatically
-                        testMirrorsSpeed(context) { _, bestUrl, _ ->
-                            val fallbackUrl = applyMirror(downloadUrl, bestUrl)
-                            downloadAndInstallApk(context, fallbackUrl)
-                        }
+                        tryNextSource(context, originUrl, serverMirrorUrl, attempt, "下载失败 (HTTP $code)")
                     }
                     return@launch
                 }
 
                 val body = resp.body ?: throw Exception("Empty response body")
                 val totalLength = body.contentLength()
-                val apkFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "OpenBoard_v10.0.0.apk")
+                // 文件名不写版本号：以前硬编码 OpenBoard_v10.0.0.apk，
+                // 下的是 10.4 的包却叫 10.0.0，用户装完看着像没更新。
+                val apkFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "OpenBoard-update.apk")
+                if (apkFile.exists()) apkFile.delete()
 
                 val input = body.byteStream()
                 val output = FileOutputStream(apkFile)
@@ -295,13 +342,55 @@ object UpdateManager {
                 Log.e(TAG, "Download APK failed", e)
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
-                    Toast.makeText(context, "下载中断: ${e.message}，正在尝试自动切换镜像...", Toast.LENGTH_SHORT).show()
-                    testMirrorsSpeed(context) { _, bestUrl, _ ->
-                        val fallbackUrl = applyMirror(downloadUrl, bestUrl)
-                        downloadAndInstallApk(context, fallbackUrl)
-                    }
+                    tryNextSource(context, originUrl, serverMirrorUrl, attempt, "下载中断: ${e.message}")
                 }
             }
+        }
+    }
+
+    /**
+     * 下载失败后的回退顺序，最多 2 次重试，不会无限递归：
+     *   ① 服务端下发的加速直链（gh-proxy 完整 URL）—— 最稳，不需要测速
+     *   ② 自动测速挑一个还能返回 200/206 的节点
+     *   ③ 都不行 → 打开 Release 页面让用户手动下载
+     */
+    private fun tryNextSource(
+        context: Context,
+        originUrl: String,
+        serverMirrorUrl: String?,
+        attempt: Int,
+        reason: String
+    ) {
+        if (attempt == 0 && !serverMirrorUrl.isNullOrBlank() && serverMirrorUrl != originUrl) {
+            Toast.makeText(context, "$reason，改用加速通道重试…", Toast.LENGTH_SHORT).show()
+            downloadAndInstallApk(context, serverMirrorUrl, null, 1, originUrl)
+            return
+        }
+        if (attempt < 2) {
+            Toast.makeText(context, "$reason，正在自动测速切换节点…", Toast.LENGTH_SHORT).show()
+            testMirrorsSpeed(context, originUrl) { name, bestUrl, _ ->
+                val next = applyMirror(originUrl, bestUrl)
+                if (next == originUrl || next == serverMirrorUrl) {
+                    Toast.makeText(context, "所有节点均不可用（$reason），请手动访问 Release 页面下载", Toast.LENGTH_LONG).show()
+                    openReleasePage(context)
+                } else {
+                    Log.i(TAG, "Retry #${attempt + 1} via $name -> $next")
+                    downloadAndInstallApk(context, next, null, attempt + 1, originUrl)
+                }
+            }
+            return
+        }
+        Toast.makeText(context, "下载失败（$reason），请手动访问 Release 页面下载", Toast.LENGTH_LONG).show()
+        openReleasePage(context)
+    }
+
+    private fun openReleasePage(context: Context) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/openboard-chat/openboard/releases/latest"))
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Cannot open release page", e)
         }
     }
 
