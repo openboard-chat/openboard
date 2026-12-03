@@ -310,15 +310,41 @@ bash scripts/publish_release.sh v10.4.0              # 发布 / 补齐缺口
 
 每次发版必须齐的清单：
 
-| 端 | 文件 | 构建环境 |
+| 端 | 文件 | 构建方式 |
 |---|---|---|
-| Android 客户端 | `OpenBoard-Client-vX.Y.Z.apk` | 本机 Gradle（`./gradlew assembleRelease`） |
-| Android 管理端 | `OpenBoard-Admin-vX.Y.Z.apk` | 本机 Gradle |
-| HarmonyOS | `OpenBoard-vX.Y.Z-harmonyos-unsigned.hap` | DevEco Studio / hvigor + HarmonyOS SDK |
-| iOS | `OpenBoard-vX.Y.Z-ios-unsigned.ipa` | macOS + Xcode |
-| Windows | `OpenBoard-vX.Y.Z-windows-exe.zip` | Windows + MSVC / MinGW + WebView2 SDK |
+| Android 客户端 | `OpenBoard-Client-vX.Y.Z.apk` | 本机 Gradle 或 CI（ubuntu，约 4 分钟） |
+| Android 管理端 | `OpenBoard-Admin-vX.Y.Z.apk` | 同上 |
+| HarmonyOS | `OpenBoard-vX.Y.Z-harmonyos-unsigned.hap` | 本机 `scripts/build_hap.sh`（约 25 秒） |
+| iOS | `OpenBoard-iOS-vX.Y.Z-Unsigned.ipa` | 仅 macOS + Xcode，或 CI（见下方限制） |
+| Windows | `OpenBoard-Windows-vX.Y.Z.zip` | CI（windows-latest，约 1 分钟） |
+| Linux | `OpenBoard-Linux-vX.Y.Z.tar.gz` | CI（ubuntu，约 1 分钟） |
 
 缺哪一端就去补对应构建环境，**不要拿旧版本的包改个名字顶替** —— 版本号对不上会让用户装完以为没更新。
+
+### 云端构建（GitHub Actions）
+
+`.github/workflows/` 下六个工作流，push `v*` tag 或手动触发。实测结论（2026-12）：
+
+| 工作流 | runner | 实测 |
+|---|---|---|
+| Android | `ubuntu-latest` | ✅ 4 分钟，APK 自动挂到 Release |
+| Windows | `windows-latest` | ✅ 1 分钟，MSVC + WebView2 |
+| Linux | `ubuntu-latest` | ✅ 1 分钟 |
+| macOS | `macos-latest` | ⚠️ 受平台容量限制，常在排队 15 分钟后被取消 |
+| iOS | `macos-latest` | ⚠️ 同上（15 分钟拿不到机器就 `cancelled`，无步骤日志） |
+| HarmonyOS | `ubuntu-latest` | ❌ 工具链 2.0 GB，海外 runner 从华为云镜像只有 60 KB/s，已改为手动 |
+
+两种「失败」要分清：**有失败步骤**才是脚本/代码的问题；**`cancelled` 且 `steps=[]`** 是没拿到 runner，改 workflow 没有意义（参考 [GitHub 社区讨论](https://github.com/orgs/community/discussions/212075)）。
+
+CI 每个工作流只上传自己那个包，所以校验文件不会自动更新。补完包后跑一次：
+
+```bash
+bash scripts/refresh_sha256.sh v10.4.0
+```
+
+它会从 Release 拉全部附件、按服务端大小校验、重算 SHA256 并替换 `SHA256SUMS.txt`。
+
+> ⚠️ CI 构建的 APK 与本机构建**字节数相同但 SHA256 不同**（Gradle 签名时间戳），两个都正常，校验以 Release 上那份为准。
 
 ---
 
