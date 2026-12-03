@@ -1,2 +1,3 @@
-5bb1c7e4ecb1d92103c17324a437741b1a995f623e41758d4aa7f7a8715dff63  OpenBoard-Client-v10.4.0.apk
 2f93dc43911fed3c29f8c183b4f6981bfb36f3b424101475d771030473074763  OpenBoard-Admin-v10.4.0.apk
+5bb1c7e4ecb1d92103c17324a437741b1a995f623e41758d4aa7f7a8715dff63  OpenBoard-Client-v10.4.0.apk
+c84b0b509a2cedf4ee8091acdbd77beade9fc26dc1d923fbcf10a98903443dd4  OpenBoard-v10.4.0-harmonyos-unsigned.hap
