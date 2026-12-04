@@ -147,6 +147,20 @@ def patch_db():
             UNIQUE(user_a, user_b)
         )
     """)
+    # 好友备注：单向，owner 给 friend 起的称呼只影响 owner 自己。
+    # friends 表那行是双向共用的，塞不进去。
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS friend_remarks (
+            owner TEXT NOT NULL,
+            friend TEXT NOT NULL,
+            remark TEXT NOT NULL,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (owner, friend)
+        )
+    """)
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_friend_remarks_owner ON friend_remarks(owner)"
+    )
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS message_edits (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

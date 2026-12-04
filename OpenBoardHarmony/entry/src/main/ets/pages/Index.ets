@@ -43,10 +43,12 @@ interface Message {
 
 interface Relation {
   id: number;
-  name: string;
+  name: string;          // 显示名：有备注用备注，否则用对方昵称
   type: string; // "group" or "friend"
   targetUser?: string;
   avatar?: string;
+  nickname?: string;     // 对方原始昵称，清除备注后回落到它
+  remark?: string;       // 我给对方起的备注，空表示没设
 }
 
 interface GroupItem {
@@ -57,6 +59,7 @@ interface GroupItem {
 interface FriendItem {
   username: string;
   nickname?: string;
+  remark?: string;
 }
 
 interface FriendsResponse {
@@ -337,6 +340,12 @@ struct Index {
 
   @State nicknameModalVisible: boolean = false;
   @State newNicknameVal: string = "";
+
+  // 好友备注弹窗
+  @State remarkModalVisible: boolean = false;
+  @State remarkTargetUser: string = "";
+  @State remarkTargetNickname: string = ""; // 对方原始昵称，用于提示与清除后的回落
+  @State remarkInputVal: string = "";
 
   @State devicesModalVisible: boolean = false;
   @State activeDevicesList: Record<string, string | boolean>[] = [];
@@ -1161,7 +1170,16 @@ struct Index {
             let fRes = JSON.parse(fData.result as string) as FriendsResponse;
             let friendsRaw = fRes.data || [];
             friends = friendsRaw.map((f: FriendItem): Relation => {
-              return { id: 0, name: f.nickname || f.username, type: "friend", targetUser: f.username };
+              let nick = f.nickname || f.username;
+              let rm = (f.remark || "").trim();
+              return {
+                id: 0,
+                name: rm.length > 0 ? rm : nick,
+                type: "friend",
+                targetUser: f.username,
+                nickname: nick,
+                remark: rm
+              };
             });
           } catch (e) {
             console.error("Error parsing friends");
@@ -1215,14 +1233,17 @@ struct Index {
       promptAction.showActionMenu({
         title: item.name,
         buttons: [
+          { text: "✏️ 设置备注", color: this.themeColor },
           { text: isPinned ? "📌 取消置顶" : "📌 置顶该聊天", color: this.themeColor },
           { text: "❌ 删除好友关系", color: "#FF3B30" }
         ]
       }, (err: BusinessError, data: promptAction.ActionMenuSuccessResponse) => {
         if (!err) {
           if (data.index === 0) {
-            this.togglePinChat(item);
+            this.showRemarkDialog(item);
           } else if (data.index === 1) {
+            this.togglePinChat(item);
+          } else if (data.index === 2) {
             promptAction.showDialog({
               title: "删除好友确认",
               message: `确定要删除好友 @${item.targetUser} 吗？删除后双方将无法发送私信。`,
@@ -1250,6 +1271,71 @@ struct Index {
         }
       });
     }
+  }
+
+  /** 打开备注编辑弹窗，预填现有备注 */
+  showRemarkDialog(item: Relation) {
+    this.remarkTargetUser = item.targetUser || "";
+    this.remarkTargetNickname = item.nickname || item.targetUser || "";
+    this.remarkInputVal = item.remark || "";
+    this.remarkModalVisible = true;
+  }
+
+  /**
+   * 保存 / 清除好友备注。
+   * 传空字符串 = 清除，服务端会删掉这条记录，显示名回落到对方昵称。
+   */
+  saveFriendRemarkApi() {
+    let target = this.remarkTargetUser;
+    if (!target) return;
+    let remark = this.remarkInputVal.trim();
+    let httpRequest = http.createHttp();
+    httpRequest.request(
+      `${this.serverUrl}/api/friends/${encodeURIComponent(target)}/remark`,
+      {
+        method: http.RequestMethod.PUT,
+        header: {
+          'Authorization': this.token,
+          'Content-Type': 'application/json'
+        },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT,
+        extraData: JSON.stringify({ remark: remark })
+      },
+      (err: BusinessError, data: http.HttpResponse) => {
+        if (!err && data.responseCode === 200) {
+          this.remarkModalVisible = false;
+          let display: string = remark.length > 0 ? remark : this.remarkTargetNickname;
+
+          // @State 只观察数组本身，直接改元素属性不会刷新 UI，
+          // 必须整体替换数组（元素是新对象）。
+          this.relations = this.relations.map((r: Relation): Relation => {
+            if (r.type === "friend" && r.targetUser === target) {
+              return {
+                id: r.id,
+                name: display,
+                type: r.type,
+                targetUser: r.targetUser,
+                avatar: r.avatar,
+                nickname: r.nickname,
+                remark: remark
+              };
+            }
+            return r;
+          });
+
+          // 正在和这个人聊天时，标题也要跟着变
+          if (this.activeTargetUser === target) {
+            this.activeChatTitle = display;
+          }
+          promptAction.showToast({ message: remark.length > 0 ? "备注已保存" : "备注已清除" });
+        } else if (!err && data.responseCode === 401) {
+          this.handleUnauthorized();
+        } else {
+          promptAction.showToast({ message: `设置备注失败 code=${data ? data.responseCode : -1}` });
+        }
+      }
+    );
   }
 
   // Show recall action sheet for user messages
@@ -4236,6 +4322,63 @@ struct Index {
                 .layoutWeight(1)
                 .onClick(() => {
                   this.updateNicknameApi();
+                })
+            }
+          }
+          .width("80%")
+          .padding(20)
+          .backgroundColor(Color.White)
+          .borderRadius(10)
+        }
+        .width("100%")
+        .height("100%")
+        .backgroundColor("#80000000")
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+
+      // --- OVERLAY MODAL: FRIEND REMARK ---
+      if (this.remarkModalVisible) {
+        Column() {
+          Column({ space: 15 }) {
+            Text("✏️ 设置好友备注")
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(Color.Black)
+
+            Text(`@${this.remarkTargetUser}${this.remarkTargetNickname && this.remarkTargetNickname !== this.remarkTargetUser ? "  ·  " + this.remarkTargetNickname : ""}`)
+              .fontSize(12)
+              .fontColor(Color.Gray)
+              .width("100%")
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            TextInput({ text: this.remarkInputVal, placeholder: `留空则显示「${this.remarkTargetNickname}」` })
+              .width("100%")
+              .height(42)
+              .maxLength(64)
+              .fontColor(Color.Black)
+              .placeholderColor(Color.Gray)
+              .onChange((val: string) => this.remarkInputVal = val)
+
+            Text("备注只对你自己可见，不会改动对方的昵称")
+              .fontSize(11)
+              .fontColor(Color.Gray)
+              .width("100%")
+
+            Row({ space: 15 }) {
+              Button("取消")
+                .backgroundColor(Color.Gray)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.remarkModalVisible = false;
+                })
+
+              Button("保存")
+                .backgroundColor(this.themeColor)
+                .layoutWeight(1)
+                .onClick(() => {
+                  this.saveFriendRemarkApi();
                 })
             }
           }

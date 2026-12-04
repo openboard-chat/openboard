@@ -78,25 +78,60 @@ friendRoutes.get('/users/search', requireAuth, async (c) => {
 friendRoutes.get('/friends', requireAuth, async (c) => {
   const e = env(c);
   const user = c.get('user');
-  const rows = await qAll<{ username: string; nickname: string | null; avatar: string | null }>(
+  const rows = await qAll<{ username: string; nickname: string | null; avatar: string | null; remark: string | null }>(
     e.DB,
-    `SELECT u.username, u.nickname, u.avatar FROM users u
+    `SELECT u.username, u.nickname, u.avatar, r.remark AS remark FROM users u
+      LEFT JOIN friend_remarks r ON r.friend = u.username AND r.owner = ?
       WHERE u.username IN (
         SELECT user_b FROM friends WHERE user_a=?
         UNION
         SELECT user_a FROM friends WHERE user_b=?
       )
-      ORDER BY u.nickname ASC`,
+      ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname) ASC`,
+    user.username,
     user.username,
     user.username,
   );
   return c.json({
     status: 'success',
     data: [
-      { username: 'filehelper', nickname: '文件传输助手', avatar: 'system_filehelper' },
+      { username: 'filehelper', nickname: '文件传输助手', avatar: 'system_filehelper', remark: null },
       ...rows,
     ],
   });
+});
+
+// ---------------------------------------------------------------------------
+// 好友备注 —— 单向，只影响自己看到的称呼
+// ---------------------------------------------------------------------------
+friendRoutes.put('/friends/:username/remark', requireAuth, async (c) => {
+  const e = env(c);
+  const user = c.get('user');
+  const target = c.req.param('username') as string;
+  const body = await c.req.json<{ remark?: string }>().catch(() => ({} as { remark?: string }));
+  const remark = cleanText(body.remark || '', 64).trim();
+
+  if (!target) return c.json({ detail: '缺少用户名' }, 400);
+  if (target === user.username) return c.json({ detail: '不能给自己设备注' }, 400);
+  if (!(await areFriends(e, user.username, target))) {
+    return c.json({ detail: '对方不是你的好友' }, 404);
+  }
+
+  if (!remark) {
+    // 传空即清除备注，回落到对方昵称
+    await exec(e.DB, 'DELETE FROM friend_remarks WHERE owner=? AND friend=?', user.username, target);
+  } else {
+    await exec(
+      e.DB,
+      `INSERT INTO friend_remarks (owner, friend, remark) VALUES (?, ?, ?)
+       ON CONFLICT(owner, friend) DO UPDATE SET remark=excluded.remark, updated_at=CURRENT_TIMESTAMP`,
+      user.username,
+      target,
+      remark,
+    );
+  }
+
+  return c.json({ status: 'success', remark: remark || null });
 });
 
 // ---------------------------------------------------------------------------

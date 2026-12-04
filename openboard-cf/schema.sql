@@ -158,6 +158,20 @@ CREATE TABLE IF NOT EXISTS friends (
     UNIQUE(user_a, user_b)
 );
 
+-- 好友备注 -------------------------------------------------------------------
+-- 单向：owner 给 friend 起的名字只影响 owner 自己的显示。
+-- 不能塞进 friends 表，因为那行是双向共用的（user_a / user_b 无方向），
+-- 两个人各自起的备注会互相覆盖。
+CREATE TABLE IF NOT EXISTS friend_remarks (
+    owner TEXT NOT NULL,
+    friend TEXT NOT NULL,
+    remark TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (owner, friend)
+);
+
+CREATE INDEX IF NOT EXISTS idx_friend_remarks_owner ON friend_remarks(owner);
+
 -- 消息编辑历史 ---------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS message_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

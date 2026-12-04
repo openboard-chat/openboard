@@ -16,6 +16,10 @@ class FriendActionData(BaseModel):
 class FriendAddData(BaseModel):
     username: str = Field(min_length=1, max_length=64)
 
+class FriendRemarkData(BaseModel):
+    # 空字符串表示清除备注，所以不设 min_length
+    remark: str = Field(default="", max_length=64)
+
 def are_friends(db, user_a: str, user_b: str) -> bool:
     """Check if two users are friends (order-independent)"""
     row = db.execute("""
@@ -60,23 +64,58 @@ async def search_users(q: str = "", current_user = Depends(get_current_user), db
 async def get_friends(current_user = Depends(get_current_user), db = Depends(get_db)):
     """Get current user's friends list"""
     rows = db.execute("""
-        SELECT u.username, u.nickname, u.avatar FROM users u
+        SELECT u.username, u.nickname, u.avatar, r.remark AS remark FROM users u
+        LEFT JOIN friend_remarks r ON r.friend = u.username AND r.owner = ?
         WHERE u.username IN (
             SELECT user_b FROM friends WHERE user_a=?
             UNION
             SELECT user_a FROM friends WHERE user_b=?
         )
-        ORDER BY u.nickname ASC
-    """, (current_user['username'], current_user['username'])).fetchall()
+        ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname) ASC
+    """, (current_user['username'], current_user['username'], current_user['username'])).fetchall()
     
     friends = [dict(r) for r in rows]
     friends.insert(0, {
         "username": "filehelper",
         "nickname": "文件传输助手",
-        "avatar": "system_filehelper"
+        "avatar": "system_filehelper",
+        "remark": None
     })
     
     return {"status": "success", "data": friends}
+
+
+@router.put("/friends/{username}/remark")
+async def set_friend_remark(
+    username: str,
+    data: FriendRemarkData,
+    current_user = Depends(get_current_user),
+    db = Depends(get_db),
+):
+    """设置 / 清除好友备注（单向，只影响自己看到的称呼）"""
+    target = (username or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="缺少用户名")
+    if target == current_user['username']:
+        raise HTTPException(status_code=400, detail="不能给自己设备注")
+    if not are_friends(db, current_user['username'], target):
+        raise HTTPException(status_code=404, detail="对方不是你的好友")
+
+    remark = (data.remark or "").strip()[:64]
+    if not remark:
+        db.execute(
+            "DELETE FROM friend_remarks WHERE owner=? AND friend=?",
+            (current_user['username'], target),
+        )
+    else:
+        db.execute(
+            """INSERT INTO friend_remarks (owner, friend, remark) VALUES (?, ?, ?)
+               ON CONFLICT(owner, friend) DO UPDATE SET
+                 remark=excluded.remark, updated_at=CURRENT_TIMESTAMP""",
+            (current_user['username'], target, remark),
+        )
+    db.commit()
+    return {"status": "success", "remark": remark or None}
 
 @router.get("/friends/requests")
 async def get_friend_requests(current_user = Depends(get_current_user), db = Depends(get_db)):
