@@ -16,6 +16,13 @@ import { RGBLuminanceSource, BinaryBitmap, HybridBinarizer, MultiFormatReader, D
 import image from '@ohos.multimedia.image';
 import web_webview from '@ohos.web.webview';
 
+/**
+ * 全局请求超时。HarmonyOS 的 http 模块默认 connectTimeout/readTimeout 均为 60 秒，
+ * 弱网下一次握手就能挂住一分钟，界面表现为无限转圈。这里统一收紧。
+ */
+const HTTP_CONNECT_TIMEOUT: number = 8000;
+const HTTP_READ_TIMEOUT: number = 15000;
+
 interface Message {
   id?: number;
   name: string;
@@ -358,8 +365,23 @@ struct Index {
   // WebSocket Instance
   private ws: webSocket.WebSocket | null = null;
   private scroller: Scroller = new Scroller();
+  /**
+   * 重连状态机 —— 三个字段共同保证「同一时刻最多只有一个连接尝试」。
+   *
+   * 旧实现里 close 回调和 error 回调各自 setTimeout 5 秒重连，而重连入口
+   * 又会先 close 旧连接、再次触发 close 回调。一次断网就能让待执行的定时器
+   * 数量翻倍增长，几十秒内把进程的 socket 耗尽，之后所有 HTTP 请求一起失败。
+   * 现象就是「只要有一次连不上服务器，后面就再也不行了，必须退出登录重来」。
+   */
+  private wsConnecting: boolean = false;
+  private wsReconnectTimer: number = -1;
+  private wsReconnectAttempt: number = 0;
+  private wsManualClosed: boolean = false;
 
   aboutToAppear() {
+    // 页面重新可见时清掉上次遗留的「正在连接」标志，否则可能永久跳过连接。
+    // 排队中的重连定时器不动，它到期会自己触发。
+    this.wsConnecting = false;
     this.loadLocalSettings();
     if (this.token) {
       this.screenState = "MAIN";
@@ -419,22 +441,45 @@ struct Index {
 
   // Connect WebSocket
   connectWebSocket() {
-    if (this.ws) {
-      this.closeWebSocket();
-    }
-    
-    this.ws = webSocket.createWebSocket();
+    if (!this.token) return;
+    // 已有连接在进行、或已有一次重连排队中 —— 直接返回。
+    // 重连必须由 scheduleWsReconnect() 统一调度，不能从这里并发涌入。
+    if (this.wsConnecting || this.wsReconnectTimer !== -1) return;
+    this.wsConnecting = true;
+    this.wsManualClosed = false;
+
+    // 拆掉旧连接。teardownWs 会先把 this.ws 置空，
+    // 旧连接随后触发的 close 回调因 ws !== this.ws 直接返回，不会再排一次重连。
+    this.teardownWs();
+
+    let ws = webSocket.createWebSocket();
+    this.ws = ws;
     let connectUrl = `${this.wsUrl}/ws/${this.token}`;
-    
-    this.ws.connect(connectUrl, (err: BusinessError, value: boolean) => {
-      if (!err) {
+
+    // 连接看门狗：无网络时 connect 可能既不成功也不回调，把 wsConnecting 永久卡住。
+    let watchdog = setTimeout(() => {
+      if (this.ws === ws && this.wsConnecting) {
+        console.error("WebSocket 连接超时，转入重连调度");
+        this.wsConnecting = false;
+        this.teardownWs();
+        this.scheduleWsReconnect();
+      }
+    }, 10000);
+
+    ws.connect(connectUrl, (err: BusinessError, value: boolean) => {
+      clearTimeout(watchdog);
+      if (ws !== this.ws) return;
+      this.wsConnecting = false;
+      if (!err && value) {
+        this.wsReconnectAttempt = 0;
         console.info("HarmonyOS WebSocket Connected successfully!");
       } else {
         console.error("HarmonyOS WebSocket connection failed: " + JSON.stringify(err));
+        this.scheduleWsReconnect();
       }
     });
 
-    this.ws.on('message', (err: BusinessError, value: string | ArrayBuffer) => {
+    ws.on('message', (err: BusinessError, value: string | ArrayBuffer) => {
       if (!err && value) {
         try {
           let dataStr: string = "";
@@ -526,36 +571,85 @@ struct Index {
       }
     });
 
-    this.ws.on('close', (err: BusinessError, value: Object) => {
+    ws.on('close', (err: BusinessError, value: Object) => {
+      if (ws !== this.ws) return; // 主动拆掉的旧连接，忽略
       console.info("HarmonyOS WebSocket Closed");
-      if (this.token) {
-        setTimeout(() => {
-          if (this.token) {
-            console.info("Reconnecting HarmonyOS WebSocket...");
-            this.connectWebSocket();
-          }
-        }, 5000);
-      }
+      this.wsConnecting = false;
+      this.scheduleWsReconnect();
     });
 
-    this.ws.on('error', (err: BusinessError) => {
+    ws.on('error', (err: BusinessError) => {
+      if (ws !== this.ws) return;
       console.error("HarmonyOS WebSocket Error: " + JSON.stringify(err));
-      if (this.token) {
-        setTimeout(() => {
-          if (this.token) {
-            console.info("Reconnecting HarmonyOS WebSocket after error...");
-            this.connectWebSocket();
-          }
-        }, 5000);
-      }
+      this.wsConnecting = false;
+      this.scheduleWsReconnect();
     });
   }
 
-  closeWebSocket() {
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
+  /**
+   * 安排下一次重连。全局只允许存在一个待执行的定时器。
+   * 退避 2s → 4s → 8s → 16s → 30s 封顶，成功后清零。
+   */
+  private scheduleWsReconnect() {
+    if (this.wsManualClosed || !this.token) return;
+    if (this.wsReconnectTimer !== -1) return; // 已有一个在排队，不叠加
+    let cap: number = Math.min(this.wsReconnectAttempt, 4);
+    let delay: number = Math.min(30000, 2000 * Math.pow(2, cap));
+    this.wsReconnectAttempt++;
+    console.info(`WebSocket 将在 ${delay}ms 后重连（第 ${this.wsReconnectAttempt} 次）`);
+    this.wsReconnectTimer = setTimeout(() => {
+      this.wsReconnectTimer = -1;
+      if (!this.wsManualClosed && this.token) {
+        this.connectWebSocket();
+      }
+    }, delay);
+  }
+
+  /** 只拆连接、不触发重连。先把 this.ws 置空，让旧回调失去身份。 */
+  private teardownWs() {
+    let old = this.ws;
+    this.ws = null;
+    if (old) {
+      try {
+        old.close();
+      } catch (e) {
+        console.error("teardownWs: " + JSON.stringify(e));
+      }
     }
+  }
+
+  closeWebSocket() {
+    // 主动关闭（退出登录 / 页面销毁 / 切换服务器）——
+    // 必须先立起 manual 标志并清掉排队中的定时器，否则关掉之后马上又被重连。
+    this.wsManualClosed = true;
+    this.wsConnecting = false;
+    if (this.wsReconnectTimer !== -1) {
+      clearTimeout(this.wsReconnectTimer);
+      this.wsReconnectTimer = -1;
+    }
+    this.wsReconnectAttempt = 0;
+    this.teardownWs();
+  }
+
+  /**
+   * 服务端明确返回 401（token 过期 / 被踢下线 / 服务器换了密钥）时清理会话。
+   *
+   * 旧代码没有任何 401 处理：token 失效后每个接口都返回 401，界面既不报错
+   * 也不跳转，用户只能看到一片空白或一直转圈，唯一的出路是自己去设置里
+   * 退出登录 —— 这正是「必须退出重登」的来源。
+   */
+  private handleUnauthorized() {
+    if (!this.token) return; // 已经在登出流程里
+    console.info("收到 401，清理本地会话");
+    this.closeWebSocket();
+    this.token = "";
+    this.currentUsername = "";
+    this.currentUserNickname = "";
+    this.currentUserAvatar = "";
+    this.saveLocalSettings();
+    this.screenState = "LOGIN";
+    this.loginStatusMsg = "登录已失效，请重新登录";
+    promptAction.showToast({ message: "登录已失效，请重新登录" });
   }
 
   // Copy to clipboard
@@ -880,10 +974,24 @@ struct Index {
         method: http.RequestMethod.GET,
         header: {
           'Authorization': this.token
-        }
+        },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT
       },
       (err: BusinessError, data: http.HttpResponse) => {
-        if (!err && data.responseCode === 200) {
+        if (err) {
+          // 网络失败必须把闸门放回 false，否则 isLoadingHistory 永远为 true，
+          // 之后所有 loadHistory 调用都在第一行 return —— 消息页接着就再也刷不出来了。
+          console.error("loadHistory failed: " + JSON.stringify(err));
+          this.isLoadingHistory = false;
+          return;
+        }
+        if (data.responseCode === 401) {
+          this.isLoadingHistory = false;
+          this.handleUnauthorized();
+          return;
+        }
+        if (data.responseCode === 200) {
           try {
             let res = JSON.parse(data.result as string) as HistoryResponse;
             let rawList: Message[] = res.data || [];
@@ -992,18 +1100,31 @@ struct Index {
       `${sUrl}/api/groups`,
       {
         method: http.RequestMethod.GET,
-        header: { 'Authorization': tokenVal }
+        header: { 'Authorization': tokenVal },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT
       },
       (err: BusinessError, data: http.HttpResponse) => {
         groupFinished = true;
+        if (!err && data.responseCode === 401) {
+          this.handleUnauthorized();
+          return;
+        }
         if (!err && data.responseCode === 200) {
           try {
-            let list = JSON.parse(data.result as string) as GroupItem[];
+            // 服务端 /api/groups 现在统一返回 { status: 'success', data: [...] }，
+            // 而这里原来直接当数组用（list.filter），JSON 解析不会报错但 .filter
+            // 不存在，异常被下面的 catch 吞掉 —— 结果是群组和公共大厅全部消失，
+            // 界面看着像"没加载出来"。兼容裸数组与包装两种格式。
+            let raw: Object = JSON.parse(data.result as string);
+            let list: GroupItem[] = Array.isArray(raw)
+              ? raw as GroupItem[]
+              : (((raw as Record<string, Object>)['data'] as GroupItem[]) || []);
             grps = list.filter((g: GroupItem) => g.id !== 0).map((g: GroupItem): Relation => {
               return { id: g.id, name: g.name, type: "group" };
             });
           } catch (e) {
-            console.error("Error parsing groups");
+            console.error("Error parsing groups: " + JSON.stringify(e));
           }
         }
         checkAndMerge();
@@ -1016,10 +1137,16 @@ struct Index {
       `${sUrl}/api/friends`,
       {
         method: http.RequestMethod.GET,
-        header: { 'Authorization': tokenVal }
+        header: { 'Authorization': tokenVal },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT
       },
       (fErr: BusinessError, fData: http.HttpResponse) => {
         friendFinished = true;
+        if (!fErr && fData.responseCode === 401) {
+          this.handleUnauthorized();
+          return;
+        }
         if (!fErr && fData.responseCode === 200) {
           try {
             let fRes = JSON.parse(fData.result as string) as FriendsResponse;
@@ -1463,7 +1590,9 @@ struct Index {
       `${this.serverUrl}/api/users`,
       {
         method: http.RequestMethod.GET,
-        header: { 'Authorization': this.token }
+        header: { 'Authorization': this.token },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT
       },
       (err: BusinessError, data: http.HttpResponse) => {
         if (!err && data.responseCode === 200) {
@@ -2277,6 +2406,8 @@ struct Index {
       {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json' },
+        connectTimeout: HTTP_CONNECT_TIMEOUT,
+        readTimeout: HTTP_READ_TIMEOUT,
         extraData: JSON.stringify({
           username: this.usernameInput,
           password: this.passwordInput
