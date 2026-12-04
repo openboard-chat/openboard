@@ -167,6 +167,7 @@
                     <h2 class="font-bold text-gray-800 flex items-center">
                         <span id="room-title">公共大厅</span>
                         <button id="room-manage-btn" onclick="showManageGroup()" class="ml-2 text-gray-400 hover:text-blue-500 hidden transition"><i class="fa-solid fa-gear"></i></button>
+                        <button id="user-remark-btn" onclick="openRemarkForCurrentChat()" class="ml-2 text-gray-400 hover:text-blue-500 hidden transition" title="设置备注（仅自己可见）"><i class="fa-solid fa-pen-to-square"></i></button>
                         <button id="user-block-btn" onclick="confirmDeleteFriend()" class="ml-2 text-gray-400 hover:text-red-500 hidden transition" title="删除好友"><i class="fa-solid fa-user-minus"></i></button>
                     </h2>
                     <p class="text-xs text-gray-400 flex items-center" id="connection-status">
@@ -347,6 +348,20 @@
                         退出该设备
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 好友备注 Modal（备注只存在自己账号下，对方看不到） -->
+    <div id="friend-remark-modal" class="fixed inset-0 bg-black/60 hidden flex items-center justify-center z-50 backdrop-blur-sm p-4">
+        <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl">
+            <h2 class="text-lg font-bold text-center mb-1"><i class="fa-solid fa-pen-to-square text-blue-500 mr-2"></i>设置备注</h2>
+            <div id="friend-remark-sub" class="text-[11px] text-gray-400 text-center mb-4 break-all"></div>
+            <input id="friend-remark-input" type="text" maxlength="64" placeholder="例如：好大儿" class="w-full px-4 py-3 bg-gray-100 rounded-xl outline-none text-sm" onkeydown="if(event.key==='Enter'){event.preventDefault();saveFriendRemark();}">
+            <div class="text-[10px] text-gray-400 mt-2 mb-4 leading-relaxed">留空恢复对方昵称 · 只有你自己能看到，对方和别人都看不到</div>
+            <div class="flex gap-2">
+                <button onclick="hideModal('friend-remark-modal')" class="flex-1 bg-gray-100 text-gray-600 py-2.5 rounded-xl font-bold text-sm hover:bg-gray-200">取消</button>
+                <button onclick="saveFriendRemark()" class="flex-1 bg-blue-600 text-white py-2.5 rounded-xl font-bold text-sm hover:bg-blue-700">保存</button>
             </div>
         </div>
     </div>
@@ -930,6 +945,8 @@
             document.getElementById('room-title').innerText = name;
             const blockBtn = document.getElementById('user-block-btn');
             if(blockBtn) blockBtn.classList.add('hidden');
+            const remarkBtn = document.getElementById('user-remark-btn');
+            if(remarkBtn) remarkBtn.classList.add('hidden');
             
             const group = globalGroups.find(g => g.id === id);
             const isFrozen = group && group.is_frozen === 1;
@@ -968,10 +985,13 @@
             document.getElementById('room-manage-btn').classList.add('hidden'); 
             
             const blockBtn = document.getElementById('user-block-btn');
+            const remarkBtn = document.getElementById('user-remark-btn');
             if (username === 'filehelper') {
                 blockBtn.classList.add('hidden');
+                if (remarkBtn) remarkBtn.classList.add('hidden');
             } else {
                 blockBtn.classList.remove('hidden');
+                if (remarkBtn) remarkBtn.classList.remove('hidden');
             }
             
             updatePinButton(); loadMsgs(true);
@@ -1268,6 +1288,57 @@
             }
         }
 
+        // --- 好友备注 ---
+        // 服务端按 (owner, friend) 存，接口只返回「我自己设的备注」，
+        // 所以这里拿到的 remark 天然只属于当前登录账号，对方永远看不到。
+        let remarkEditingUser = null;
+        function friendRemarkOf(username) {
+            const f = (globalFriends || []).find(x => x.username === username);
+            return f && f.remark ? String(f.remark).trim() : '';
+        }
+        function friendDisplayName(username, fallback) {
+            return friendRemarkOf(username) || fallback || username;
+        }
+        function openFriendRemarkModal(username, nickname, remark) {
+            remarkEditingUser = username;
+            document.getElementById('friend-remark-sub').innerText =
+                `@${username}${nickname && nickname !== username ? '  ·  ' + nickname : ''}`;
+            document.getElementById('friend-remark-input').value = remark || '';
+            showModal('friend-remark-modal');
+            setTimeout(() => document.getElementById('friend-remark-input').focus(), 50);
+        }
+        function openRemarkForCurrentChat() {
+            if (!currentTargetUser || currentTargetUser === 'filehelper') return;
+            const f = (globalFriends || []).find(x => x.username === currentTargetUser);
+            openFriendRemarkModal(currentTargetUser, f ? (f.nickname || f.username) : currentTargetUser, f ? f.remark : '');
+        }
+        async function saveFriendRemark() {
+            if (!remarkEditingUser || !currentUser) return;
+            const username = remarkEditingUser;
+            const remark = (document.getElementById('friend-remark-input').value || '').trim().slice(0, 64);
+            try {
+                const res = await fetch(`/api/friends/${encodeURIComponent(username)}/remark`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': currentUser.token },
+                    body: JSON.stringify({ remark: remark })
+                });
+                const result = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(result.detail || '保存失败');
+                const target = (globalFriends || []).find(x => x.username === username);
+                if (target) target.remark = remark || null;
+                hideModal('friend-remark-modal');
+                showToast(remark ? '备注已保存' : '备注已清除');
+                if (currentTargetUser === username) {
+                    const fallback = target ? (target.nickname || username) : username;
+                    document.getElementById('room-title').innerText = `与 ${friendDisplayName(username, fallback)} 私信`;
+                    renderMessageList(false);
+                }
+                loadUsers();
+            } catch (e) {
+                showToast(e.message || '保存失败');
+            }
+        }
+
         async function loadUsers() {
             try {
                 const [blockRes, res] = await Promise.all([
@@ -1290,7 +1361,7 @@
                 }
                 [...result.data].sort((a, b) => Number(isConversationPinned(`user:${b.username}`)) - Number(isConversationPinned(`user:${a.username}`))).forEach(u => {
                     if(u.username === currentUser.username) return;
-                    const name = u.nickname || u.username;
+                    const name = friendDisplayName(u.username, u.nickname || u.username);
                     const btn = document.createElement('button'); btn.id = `user-btn-${u.username}`;
                     const blockIcon = globalBlockedUsers.includes(u.username) ? '<i class="fa-solid fa-ban text-red-500 ml-auto text-xs"></i>' : '';
                     const pinIcon = isConversationPinned(`user:${u.username}`) ? '<i class="fa-solid fa-thumbtack text-[9px] text-blue-400 ml-auto"></i>' : '';
@@ -1303,6 +1374,13 @@
                         <span class="truncate text-sm flex-1">${escapeHtml(name)}</span>${pinIcon}${blockIcon}
                     `;
                     btn.onclick = () => switchPrivateChat(u.username, name, u.avatar);
+                    if (u.username !== 'filehelper') {
+                        // 右键（桌面端）也能改备注，和聊天页顶部的笔形按钮等价
+                        btn.oncontextmenu = (e) => {
+                            e.preventDefault();
+                            openFriendRemarkModal(u.username, u.nickname || u.username, u.remark || '');
+                        };
+                    }
                     list.appendChild(btn);
                 });
             } catch(e) { console.error("Error loading users:", e); }
@@ -1326,6 +1404,8 @@
                     document.getElementById('header-icon').innerHTML = '<i class="fa-solid fa-hashtag text-xl"></i>';
                     document.getElementById('room-title').innerText = '公共大厅';
                     document.getElementById('user-block-btn').classList.add('hidden');
+                    const remarkBtnAfterDelete = document.getElementById('user-remark-btn');
+                    if (remarkBtnAfterDelete) remarkBtnAfterDelete.classList.add('hidden');
                     document.getElementById('room-manage-btn').classList.add('hidden');
                     
                     // Reset input area
@@ -1454,8 +1534,10 @@
 
         function messageRowHtml(msg) {
             const isMe = currentUser && msg.name === currentUser.username;
-            const name = msg.nickname || msg.name;
+            let name = msg.nickname || msg.name;
             const isGroupMessage = !msg.receiver;
+            // 私聊里对方的显示名用「我给他设的备注」；群里保持真实昵称，避免刷屏错位
+            if (!isGroupMessage && !isMe) name = friendDisplayName(msg.name, name);
             if (msg.content === '[system_recalled]') {
                 return `<div data-msg-id="${msg.id}" class="flex justify-center msg-appear mb-4"><div class="bg-black/5 text-gray-400 px-4 py-1.5 rounded-full text-[11px]">"${escapeHtml(name)}" 撤回了一条信息</div></div>`;
             }
