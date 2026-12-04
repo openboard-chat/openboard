@@ -283,6 +283,15 @@ struct Index {
   @State currentUserNickname: string = "";
   @State previewImageUrl: string = "";
 
+  /**
+   * 文件上传进度。
+   * -1 表示当前没有上传任务；0~99 表示上传中（99 封顶，等服务器真正返回才归零），
+   * 这样进度条不会先跑到 100% 再干等响应，让用户以为卡住了。
+   */
+  @State uploadProgress: number = -1;
+  @State uploadingName: string = "";
+  private uploadRequest: http.HttpRequest | null = null;
+
   // Chat Data
   @State activeRoomId: number = 0;
   @State activeTargetUser: string = "";
@@ -2042,8 +2051,26 @@ struct Index {
       combined.set(new Uint8Array(headerBuf), 0);
       combined.set(new Uint8Array(buffer), headerBuf.byteLength);
       combined.set(new Uint8Array(footerBuf), headerBuf.byteLength + buffer.byteLength);
+
+      // 上传前把进度条点亮
+      this.uploadingName = filename;
+      this.uploadProgress = 0;
       
       let httpRequest = http.createHttp();
+      this.uploadRequest = httpRequest;
+
+      // dataSendProgress 是网络层真实发包进度，不是假的定时器动画。
+      // 只增不减，避免多段回调乱序时进度条来回抖。
+      httpRequest.on('dataSendProgress', (info: http.DataSendProgressInfo) => {
+        if (info && info.totalSize > 0) {
+          let pct: number = Math.floor(info.sendSize * 100 / info.totalSize);
+          // 99 封顶：剩下的 1% 留给服务器处理和响应
+          if (pct > this.uploadProgress) {
+            this.uploadProgress = pct > 99 ? 99 : pct;
+          }
+        }
+      });
+
       httpRequest.request(
         `${this.serverUrl}/api/upload`,
         {
@@ -2052,9 +2079,17 @@ struct Index {
             'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Authorization': this.token
           },
+          connectTimeout: HTTP_CONNECT_TIMEOUT,
+          readTimeout: 120000, // 大文件上传，读超时单独放宽
           extraData: combined.buffer
         },
         (err: BusinessError, data: http.HttpResponse) => {
+          // 已经取消的上传，回调迟到时不要再弹任何东西
+          if (this.uploadRequest !== httpRequest) return;
+          this.uploadRequest = null;
+          this.uploadProgress = -1;
+          this.uploadingName = "";
+
           if (!err && (data.responseCode === 200 || data.responseCode === 201)) {
             try {
               let res = JSON.parse(data.result as string) as Record<string, string>;
@@ -2071,14 +2106,35 @@ struct Index {
             } catch(e) {
               promptAction.showToast({ message: "解析上传响应失败" });
             }
+          } else if (data && data.responseCode === 401) {
+            this.handleUnauthorized();
           } else {
             promptAction.showToast({ message: `文件上传失败 code=${data ? data.responseCode : -1}` });
           }
         }
       );
     } catch(e) {
+      this.uploadProgress = -1;
+      this.uploadingName = "";
+      this.uploadRequest = null;
       promptAction.showToast({ message: "打开/读取 file 失败" });
     }
+  }
+
+  /** 取消正在进行的上传 */
+  cancelUpload() {
+    if (this.uploadRequest) {
+      let req = this.uploadRequest;
+      this.uploadRequest = null; // 先断引用，迟到回调会被身份判断挡掉
+      try {
+        req.destroy();
+      } catch (e) {
+        console.error("cancelUpload: " + JSON.stringify(e));
+      }
+    }
+    this.uploadProgress = -1;
+    this.uploadingName = "";
+    promptAction.showToast({ message: "已取消上传" });
   }
 
   stringToArrayBuffer(str: string): ArrayBuffer {
@@ -3316,6 +3372,47 @@ struct Index {
             .backgroundColor("#F5F7FA")
             .border({ width: { bottom: 1 }, color: "#E0E0E0" })
             .alignItems(VerticalAlign.Center)
+
+            // 文件上传进度条 —— 只在真正有上传任务时出现
+            if (this.uploadProgress >= 0) {
+              Column({ space: 6 }) {
+                Row() {
+                  Text("📤 正在上传")
+                    .fontSize(12)
+                    .fontColor("#555555")
+                  Text(this.uploadingName)
+                    .fontSize(12)
+                    .fontColor("#555555")
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                    .margin({ left: 4 })
+                  Text(`${this.uploadProgress}%`)
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(this.themeColor)
+                  Text("取消")
+                    .fontSize(12)
+                    .fontColor(Color.Gray)
+                    .margin({ left: 10 })
+                    .onClick(() => {
+                      this.cancelUpload();
+                    })
+                }
+                .width("100%")
+                .alignItems(VerticalAlign.Center)
+
+                Progress({ value: this.uploadProgress, total: 100, type: ProgressType.Linear })
+                  .width("100%")
+                  .height(6)
+                  .color(this.themeColor)
+                  .backgroundColor("#DCE3EA")
+              }
+              .width("100%")
+              .padding({ left: 16, right: 16, top: 8, bottom: 8 })
+              .backgroundColor("#EEF4FB")
+              .border({ width: { bottom: 1 }, color: "#DFE7F0" })
+            }
 
             // Chat history search input
             Row() {
