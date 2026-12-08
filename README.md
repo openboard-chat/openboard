@@ -7,7 +7,7 @@
 
 **信语 (OpenBoard)** 是一个基于 **Cloudflare Workers**（Hono + D1 + R2 + Durable Object）、**WebSocket** 构建的现代化极简即时通信平台，同时保留一套可自托管的 **FastAPI + SQLite** 实现。
 
-当前 **v10.4.0** 聚焦移动端首屏性能、图标体系与前后端契约一致性：首屏传输量下降 82.6%，五个客户端统一新图标，并修掉了 7 个接口因响应结构不一致导致前端静默不渲染的问题。
+当前 **v10.4.1** 聚焦「断线后能自己恢复」：修掉 WebSocket 重连风暴与请求无超时导致的永久失联，补上文件上传进度条，并新增仅自己可见的好友备注。
 
 🌍 **线上体验地址**：[https://liuyan.luojunqi.xyz](https://liuyan.luojunqi.xyz)
 
@@ -16,7 +16,7 @@
 > 🚀 **国内网络下载不动 GitHub？** 走第三方加速通道，把 Release 链接原样拼在代理域名后面即可：
 >
 > ```
-> https://gh-proxy.com/https://github.com/openboard-chat/openboard/releases/download/v10.4.0/OpenBoard-Client-v10.4.0.apk
+> https://gh-proxy.com/https://github.com/openboard-chat/openboard/releases/download/v10.4.1/OpenBoard-Client-v10.4.1.apk
 > ```
 >
 > 实测同一台机器：直连 ~14 KB/s（20 MB 包下不完），经代理 ~204 KB/s（约 100 秒），下载后 SHA256 与官方包逐字节一致。
@@ -45,7 +45,8 @@
 | v10.2.0 | 自助重置密码扩展到 Android / 鸿蒙 / iOS / Windows；首次产出五端完整安装包 |
 | v10.3.0 | 删除网页管理后台，用户管理、内容审核、数据看板、站点级禁言全部搬进管理端 App |
 | v10.3.1 | 修复时间显示早 8 小时（服务端存 UTC 但出参不带时区标记） |
-| **v10.4.0** | 新图标 + 公告修复 + 首屏流量降 82.6%（当前版本） |
+| **v10.4.1** | 断网后可自恢复（重连风暴 + 超时 + 401）、上传进度条、好友备注（当前版本） |
+| v10.4.0 | 新图标 + 公告修复 + 首屏流量降 82.6% |
 
 ## v9.0.0 更新说明
 
