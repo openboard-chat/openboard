@@ -4,8 +4,8 @@
     "vendor": "OpenBoard",
     // versionCode 规则：major*1000000 + minor*10000 + patch*100
     // 9.0.0 = 9000000；10.4.0 = 10040000
-    "versionCode": 10040000,
-    "versionName": "10.4.0",
+    "versionCode": 10040100,
+    "versionName": "10.4.1",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

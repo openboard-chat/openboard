@@ -131,7 +131,7 @@ object UpdateManager {
                 if (response.isSuccessful && response.body() != null) {
                     val body = response.body()!!
                     if (body.status == "success") {
-                        val latestVersion = body.latest ?: "v10.4.0"
+                        val latestVersion = body.latest ?: "v10.4.1"
                         // ⚠️ 兜底不要指向某个具体 APK 文件。以前这里写死
                         //    releases/download/v10.0.0/app-debug.apk —— 那个 asset 早已不存在，
                         //    一旦走了兜底就是 404。
@@ -142,7 +142,7 @@ object UpdateManager {
                         // 服务端附带的加速直链（gh-proxy 完整 URL）。老服务端不返回 → null，
                         // 此时回退链退化为「用户自选节点 → 自动测速」。
                         val serverMirrorUrl = body.mirrorUrl
-                        val changelog = body.body ?: "v10.4.0：新图标、系统公告修复、首屏流量降 82.6%"
+                        val changelog = body.body ?: "v10.4.1：断线重连修复、上传进度条、好友备注"
                         
                         // Compare version
                         val currentVersion = getAppVersionName(context)

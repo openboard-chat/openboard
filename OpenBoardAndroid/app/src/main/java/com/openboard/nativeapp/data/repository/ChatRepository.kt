@@ -317,6 +317,10 @@ class ChatRepository {
     suspend fun removeFriend(username: String): Result<Unit> =
         apiCallVoid { api.removeFriend(username) }
 
+    /** 备注传空串表示清除，服务端会删掉这一行。 */
+    suspend fun setFriendRemark(username: String, remark: String): Result<Unit> =
+        apiCallVoid { api.setFriendRemark(username, mapOf("remark" to remark)) }
+
     // =======================================================================
     // 管理员授权
     //

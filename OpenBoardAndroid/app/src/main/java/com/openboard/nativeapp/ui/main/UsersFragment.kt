@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.openboard.nativeapp.data.api.WebSocketManager
 import com.openboard.nativeapp.data.local.SessionManager
+import com.openboard.nativeapp.data.model.User
 import com.openboard.nativeapp.data.model.WsMessage
 import com.openboard.nativeapp.data.repository.ChatRepository
 import com.openboard.nativeapp.databinding.FragmentListBinding
@@ -48,10 +49,12 @@ class UsersFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         binding.toolbar.title = "我的好友"
 
-        adapter = UserAdapter { user ->
-            val nickname = user.nickname ?: user.username
-            (activity as? MainActivity)?.navigateToChat(roomId = 0, roomName = nickname, targetUser = user.username)
-        }
+        adapter = UserAdapter(
+            onClick = { user ->
+                (activity as? MainActivity)?.navigateToChat(roomId = 0, roomName = displayNameOf(user), targetUser = user.username)
+            },
+            onLongClick = { user -> showRemarkDialog(user) }
+        )
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.adapter = adapter
 
@@ -95,6 +98,68 @@ class UsersFragment : Fragment() {
             }.onFailure {
                 Toast.makeText(requireContext(), "加载好友列表失败", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    /** 备注优先，其次昵称，最后用户名 */
+    private fun displayNameOf(user: User): String {
+        val remark = user.remark?.trim().orEmpty()
+        return remark.ifEmpty { user.nickname ?: user.username }
+    }
+
+    /**
+     * 长按好友设备注。备注按 (owner, friend) 存在服务端，
+     * 只会在自己的 /friends 响应里回来，对方看不到。
+     */
+    private fun showRemarkDialog(user: User) {
+        val editText = EditText(requireContext()).apply {
+            setText(user.remark ?: "")
+            hint = "留空则恢复显示原昵称"
+            setSelection(text?.length ?: 0)
+        }
+        val container = FrameLayout(requireContext()).apply {
+            val params = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = 50
+                rightMargin = 50
+                topMargin = 20
+                bottomMargin = 20
+            }
+            addView(editText, params)
+        }
+
+        val builder = AlertDialog.Builder(requireContext())
+            .setTitle("设置备注")
+            .setMessage("例如：好大儿\n只有你自己能看到，对方看到的还是自己的昵称")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                saveRemark(user.username, editText.text.toString().trim())
+            }
+            .setNegativeButton("取消", null)
+
+        // 只有已经设过备注才显示「清除」，避免空操作
+        if (!user.remark.isNullOrBlank()) {
+            builder.setNeutralButton("清除") { _, _ -> saveRemark(user.username, "") }
+        }
+        builder.show()
+    }
+
+    private fun saveRemark(username: String, remark: String) {
+        lifecycleScope.launch {
+            repository.setFriendRemark(username, remark.take(64))
+                .onSuccess {
+                    Toast.makeText(
+                        requireContext(),
+                        if (remark.isEmpty()) "备注已清除" else "备注已保存",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    loadUsers()
+                }
+                .onFailure { e ->
+                    Toast.makeText(requireContext(), "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
         }
     }
 

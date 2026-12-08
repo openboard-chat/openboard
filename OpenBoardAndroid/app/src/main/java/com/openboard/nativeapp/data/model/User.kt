@@ -19,5 +19,10 @@ data class User(
     @SerializedName("request_status")
     val requestStatus: String? = null,
     @SerializedName("request_direction")
-    val requestDirection: String? = null
+    val requestDirection: String? = null,
+    /**
+     * 我给这个好友设的备注。服务端按 (owner, friend) 存，
+     * 只会在「我」的 /friends 响应里出现，对方看不到。
+     */
+    val remark: String? = null
 )

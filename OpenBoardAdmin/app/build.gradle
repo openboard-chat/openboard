@@ -11,8 +11,8 @@ android {
         applicationId "com.openboard.admin"
         minSdk 24
         targetSdk 34
-        versionCode 100400
-        versionName "10.4.0"
+        versionCode 100401
+        versionName "10.4.1"
         // 允许明文 HTTP 便于本地调试，生产走 HTTPS
         manifestPlaceholders = [usesCleartextTraffic: "true"]
     }

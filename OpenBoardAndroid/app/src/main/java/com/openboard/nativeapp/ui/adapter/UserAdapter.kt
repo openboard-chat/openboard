@@ -16,7 +16,9 @@ import com.openboard.nativeapp.databinding.ItemUserBinding
  * 联系人列表适配器，支持展示拉黑状态与在线绿点
  */
 class UserAdapter(
-    private val onClick: (User) -> Unit
+    private val onClick: (User) -> Unit,
+    /** 长按设备注；为 null 时不响应长按（比如搜索结果列表复用本适配器） */
+    private val onLongClick: ((User) -> Unit)? = null
 ) : ListAdapter<User, UserAdapter.VH>(UserDiff()) {
 
     private val onlineUsers = mutableSetOf<String>()
@@ -45,7 +47,9 @@ class UserAdapter(
 
     inner class VH(private val b: ItemUserBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(user: User) {
-            b.tvName.text = user.nickname ?: user.username
+            // 备注优先：这是「我」给他起的名字，服务端只对我返回
+            val remark = user.remark?.trim().orEmpty()
+            b.tvName.text = remark.ifEmpty { user.nickname ?: user.username }
 
             // 在线标识
             if (onlineUsers.contains(user.username)) {
@@ -81,6 +85,15 @@ class UserAdapter(
             }
 
             b.root.setOnClickListener { onClick(user) }
+            if (onLongClick != null) {
+                b.root.setOnLongClickListener {
+                    onLongClick.invoke(user)
+                    true
+                }
+            } else {
+                b.root.setOnLongClickListener(null)
+                b.root.isLongClickable = false
+            }
         }
     }
 

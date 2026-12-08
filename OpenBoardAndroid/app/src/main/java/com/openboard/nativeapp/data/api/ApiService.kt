@@ -181,6 +181,13 @@ interface ApiService {
     @DELETE("api/friends/{username}")
     fun removeFriend(@Path("username") username: String): Call<ApiResponse<Any>>
 
+    /** 设置/清除好友备注（空串 = 清除）。备注只有自己可见。 */
+    @PUT("api/friends/{username}/remark")
+    fun setFriendRemark(
+        @Path("username") username: String,
+        @Body request: Map<String, String>
+    ): Call<ApiResponse<Any>>
+
     // =======================================================================
     // 管理员授权 —— 聊天端只做「申请」和「审批」两件事
     //
