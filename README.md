@@ -1,91 +1,132 @@
-# 💬 信语 (OpenBoard) - 现代化的极简轻量级多端即时通信平台
+<div align="center">
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python Version](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-00a67d.svg?logo=fastapi)](https://fastapi.tiangolo.com/)
-[![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers-F6821F.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
+# 信语 · OpenBoard
 
-**信语 (OpenBoard)** 是一个基于 **Cloudflare Workers**（Hono + D1 + R2 + Durable Object）、**WebSocket** 构建的现代化极简即时通信平台，同时保留一套可自托管的 **FastAPI + SQLite** 实现。
+**自己部署、自己掌控的即时通信系统。**
 
-当前 **v10.4.1** 聚焦「断线后能自己恢复」：修掉 WebSocket 重连风暴与请求无超时导致的永久失联，补上文件上传进度条，并新增仅自己可见的好友备注。
+一条命令跑在 Cloudflare 免费额度上，也可以完全本地自托管。<br>
+五个原生客户端，两套可互换后端，MIT 协议。
 
-🌍 **线上体验地址**：[https://liuyan.luojunqi.xyz](https://liuyan.luojunqi.xyz)
+[![在线体验](https://img.shields.io/badge/在线体验-liuyan.luojunqi.xyz-2ea44f?style=flat-square)](https://liuyan.luojunqi.xyz)
+[![Release](https://img.shields.io/github/v/release/openboard-chat/openboard?style=flat-square&color=3b82f6)](https://github.com/openboard-chat/openboard/releases)
+[![Stars](https://img.shields.io/github/stars/openboard-chat/openboard?style=flat-square&color=eab308)](https://github.com/openboard-chat/openboard/stargazers)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-📦 **下载安装包**：[GitHub Releases](https://github.com/openboard-chat/openboard/releases) —— Android 客户端 / 管理端 / 鸿蒙 HAP / iOS ipa / Windows exe，每个版本附 SHA256 校验和。
+<a href="https://liuyan.luojunqi.xyz"><img src="docs/assets/demo.gif" width="860" alt="信语 OpenBoard 桌面端"></a>
 
-> 🚀 **国内网络下载不动 GitHub？** 走第三方加速通道，把 Release 链接原样拼在代理域名后面即可：
->
-> ```
-> https://gh-proxy.com/https://github.com/openboard-chat/openboard/releases/download/v10.4.1/OpenBoard-Client-v10.4.1.apk
-> ```
->
-> 实测同一台机器：直连 ~14 KB/s（20 MB 包下不完），经代理 ~204 KB/s（约 100 秒），下载后 SHA256 与官方包逐字节一致。
-> 该代理是对 [WJQSERVER-STUDIO/ghproxy](https://github.com/WJQSERVER-STUDIO/ghproxy) 的公共免费部署，**非本项目基础设施**，可能限速或随时失效；下载后请用 `SHA256SUMS.txt` 校验，不一致就别装。
-> 安卓客户端的「检查更新」已内置同样的兜底逻辑：官方直连失败会自动切到加速通道，再失败才提示手动下载。
+<sub>真实界面截图 · <a href="https://liuyan.luojunqi.xyz">点这里直接进站体验，不用部署</a></sub>
 
-> ☁️ **两套后端并存**：`openboard-cf/` 是 Cloudflare Workers 原生实现（线上跑的就是这套）；
-> `app/` 是等价的 FastAPI + SQLite 自托管实现，适合本地部署或不想依赖云服务的场景。
-> **两者 API 完全兼容**，各端客户端无需改动即可分别对接。详见下方 [☁️ Cloudflare 版本](#-cloudflare-版本-workers) 与 [部署教程](#-部署与使用教程)。
+</div>
 
 ---
 
-## 🚀 V10.4.0 更新说明
+> 如果你想要一个**数据在自己手里、又不想为它养一台服务器**的聊天工具，这个项目就是为此写的。
+> 觉得有用的话给个 **Star** ⭐，那是我继续维护的主要动力。
 
-1. **全端统一新图标**：蓝色气泡图标替换旧图标，覆盖 Web（`favicon.ico` / PWA / apple-touch-icon）、Android、HarmonyOS、Flutter 与 Windows。移动端补齐了 adaptive icon 各密度资源（此前 5 个密度目录放的是同一张 256×256，等于没做适配），前景层与背景层用径向拉伸生成，不产生"圆中圆"接缝。
-2. **修复 7 个接口静默失效**：`/api/notifications`（系统公告）、`/api/users`、`/api/favorites/emojis`、`/api/favorites/messages`、`/api/conversation-settings`、`/api/messages/:id/reads`、`/api/user/login-history` 此前返回裸数组，前端按 `{status, data}` 解析，导致 `if` 判断永不成立——**不报错、不崩溃，只是界面空白**。系统公告"加载不出来"就是这个原因。
-3. **首屏传输量 311 KB → 54 KB（-82.6%）**：Tailwind 预编译（397 KB → 28 KB）、Font Awesome 子集化（150 KB → 4 KB，-97.2%）、二维码与表情库改为按需加载（各自 366 KB / 540 KB 不再进首屏）。
-4. **三处稳定性修复**：扫码登录"生成失败"、未登录状态下的 JS 崩溃、图片裂图。
-5. **CF 优选工具排序改进**：不再只按 TCP 握手耗时排序，改为综合评分，剔除"握手 200ms 但整请求 2.2s"这类连上就丢包的假快节点。
+## 为什么又一个 IM
 
-### v10.x 版本线
+市面上的选择无非三类，各有各的代价：
 
-| 版本 | 主题 |
-|---|---|
-| v10.1.0 | 密码自助找回：401/403 响应带 `admin_contact`，前端渲染成可点击联系方式 |
-| v10.2.0 | 自助重置密码扩展到 Android / 鸿蒙 / iOS / Windows；首次产出五端完整安装包 |
-| v10.3.0 | 删除网页管理后台，用户管理、内容审核、数据看板、站点级禁言全部搬进管理端 App |
-| v10.3.1 | 修复时间显示早 8 小时（服务端存 UTC 但出参不带时区标记） |
-| **v10.4.1** | 断网后可自恢复（重连风暴 + 超时 + 401）、上传进度条、好友备注（当前版本） |
-| v10.4.0 | 新图标 + 公告修复 + 首屏流量降 82.6% |
+| | **信语 OpenBoard** | 部署到 VPS（Rocket.Chat 等） | 纯 SaaS（微信/飞书） |
+|---|---|---|---|
+| 服务器成本 | **¥0**（Workers 免费额度） | ¥30–100 / 月起 | 按人头收费 |
+| 数据在哪 | 自己的 D1 / SQLite，随时导出 | 自己的服务器 | 厂商 |
+| 部署耗时 | 一条 `npm run deploy` | 配 Nginx、证书、备份、升级 | 注册即用 |
+| 鸿蒙原生客户端 | **有** | 基本没有 | 无 |
+| 客户端体积 | Windows 端约 **800 KB** | 打包 Electron，动辄 100 MB+ | — |
+| 二次开发 | MIT，五个客户端源码全在 | 视协议而定 | 不可能 |
 
-## v9.0.0 更新说明
+它不打算做 Slack 的替代品。它解决的是「三五个人的小群，想要一个自己的地方说话」这件事。
 
-1. **全端版本号升级**：安卓、鸿蒙、iOS、后端统一升级至 V9.0.0；
-2. **删除了 HMS 依赖**：彻底清理了华为推送服务依赖（因此部署时**不再需要**配置 `HMS_APP_ID` / `HMS_CLIENT_SECRET`）；
-3. **新增安卓检查更新与镜像测速**：自动检测更新，支持后台并发测试 GitHub 镜像延迟并自动切换；
-4. **内置跨平台离线小游戏**：无需网络即可体验；
-5. **已全端重新编译打包交付**。
+## 它长什么样
 
-## v7.7.0 更新
+<div align="center">
+<img src="docs/assets/demo-mobile.png" width="270" alt="移动端">
+</div>
 
-- **历史消息分页**：默认只加载最近 50 条，上滑按游标加载更早消息，避免移动端长会话卡顿和 502。
-- **弱网可靠发送**：消息带客户端幂等 ID，显示发送中、已发送或失败，并支持失败重试与断线补拉。
-- **消息能力**：支持两分钟内编辑与撤回、转发、全文/类型/日期搜索、收藏和已读回执。
-- **群聊身份标识**：群消息气泡显示“昵称（@用户名）”，自己和其他成员的消息都能明确辨认。
-- **媒体性能**：上传图片生成缩略图，网页上传前自动压缩，列表懒加载缩略图并保留原图查看。
-- **手机网页布局**：会话列表改为按需打开的侧边抽屉，聊天区不再被侧栏挤出屏幕。
-- **跨设备会话设置**：置顶、免打扰与最近已读位置写入服务端，在登录设备间同步。
-- **群管理**：新增群公告、成员可见、入群审核、邀请处理、管理员、禁言、移除成员和操作审计。
-- **安全中心**：新增登录历史、新设备/地区提醒、已登录设备管理、退出全部设备、可选 TOTP 两步验证和已读回执隐私开关。
-- **自动化验证**：增加高级功能集成测试，并更新 Android、HarmonyOS、iOS、macOS 与 Linux 构建发布配置。
+<div align="center"><sub>手机端与桌面端共用同一套 WebSocket 协议，消息实时互通</sub></div>
 
-## v7.6.0 更新
+## 能做什么
 
-- **网页加载提速**：Tailwind CSS、Font Awesome、二维码和 Emoji 组件改为本地静态资源，避免第三方 CDN 阻塞登录页。
-- **登录状态恢复**：网页端支持保持登录 30 天；启动时先校验服务端 Session，失效后自动清理本地状态。
-- **登录设备管理**：可查看账号的网页端与移动端登录设备，并在验证账号密码后远程退出指定设备。
-- **会话安全**：JWT 增加唯一会话标识与撤销列表，退出或远程下线后旧 Token 立即失效。
-- **消息稳定性**：保留 WebSocket 心跳、自动重连、二维码长轮询和并行初始化，降低代理网络下的等待时间。
-- **服务端优化**：SQLite WAL、忙等待和消息索引优化；限制单用户 WebSocket 数量，广播增加超时与失效连接清理。
-- **媒体优化**：上传头像自动校验、缩放和压缩，减少数据库体积与历史消息接口压力。
+**消息**
+实时文字 / 图片 / 文件 · 引用回复 · 两分钟内编辑与撤回 · 转发 · 全文与按类型搜索 · 收藏 · 已读回执（可关）· 失败重试与断线补拉
+
+**群聊**
+群公告 · 成员可见性 · 入群审核 · 邀请处理 · 管理员与禁言 · 移除成员 · 操作审计 · 群内显示「昵称（@用户名）」
+
+**安全**
+JWT + 会话撤销 · 登录历史与新设备提醒 · 已登录设备管理 · 退出全部设备 · 可选 TOTP 两步验证 · 登录失败限流（15 分钟 5 次）
+
+**体验**
+首屏传输 54 KB（gzip 后）· 弱网幂等发送 · 历史消息游标分页（默认 50 条）· 上传前压缩 + 缩略图懒加载 · 手机端侧边抽屉 · 全局拖拽上传 · 跨设备同步置顶/免打扰
+
+**客户端特性**
+Windows 端托盘常驻、开机自启、系统通知、任务栏闪烁；Android 端长按气泡菜单、图片预览保存、好友名片；五端共用一套 API
+
+## 5 分钟跑起来
+
+### 方式一：Cloudflare Workers（推荐，零服务器成本）
+
+```bash
+git clone https://github.com/openboard-chat/openboard.git
+cd openboard/openboard-cf
+npm install
+npm run setup      # 自动创建 D1 / R2 / KV 并把 id 写回 wrangler.toml
+npm run preflight  # 本地 38 项链路自检，不碰云端资源
+npm run deploy     # 一次部署，静态资源 + API + Durable Object 全在一个 Worker 里
+npx wrangler secret put JWT_SECRET   # 必做，否则任何人都能伪造 token
+```
+
+<details>
+<summary>没有 Cloudflare 账号 / 想先看看效果？</summary>
+
+直接打开 <https://liuyan.luojunqi.xyz>，注册即用。线上跑的就是 `openboard-cf/`，同一份代码。
+
+</details>
+
+### 方式二：本地自托管（Python，不需要任何云服务）
+
+```bash
+pip install -r requirements.txt
+./run.sh          # Windows 双击 run.bat
+```
+
+默认 <http://127.0.0.1:5000>。生产环境记得设置 `JWT_SECRET`。
+
+两种后端的 **API 完全兼容**，客户端改一个 `BASE_URL` 就能切换，详见下方「架构」一节。
+
+## 客户端下载
+
+| 端 | 文件 | 说明 |
+|---|---|---|
+| Android | `OpenBoard-Client-vX.Y.Z.apk` | 原生 Kotlin + MVVM |
+| Android 管理端 | `OpenBoard-Admin-vX.Y.Z.apk` | 用户、审核、数据看板、站点禁言 |
+| HarmonyOS | `...-harmonyos-unsigned.hap` | ArkTS 原生，**需自行签名安装** |
+| iOS | `OpenBoard-iOS-vX.Y.Z-Unsigned.ipa` | 未签名，需自签工具 |
+| Windows | `OpenBoard-Windows-vX.Y.Z.zip` | C++ + WebView2，约 800 KB |
+| Linux | `OpenBoard-Linux-vX.Y.Z.tar.gz` | — |
+| Web | — | 打开服务端地址即用，无需安装 |
+
+全部产物在 [Releases](https://github.com/openboard-chat/openboard/releases)，每版附 `SHA256SUMS.txt`。
+
+> 🚀 **国内下载慢？** 把 Release 链接原样拼在 `https://gh-proxy.com/` 后面即可。
+> 实测直连约 14 KB/s、经代理约 204 KB/s，下载后请用 `SHA256SUMS.txt` 校验。
+> 该代理是 [WJQSERVER-STUDIO/ghproxy](https://github.com/WJQSERVER-STUDIO/ghproxy) 的公共免费部署，**非本项目基础设施**，可能限速或失效。
+> 安卓客户端的「检查更新」已内置同样的兜底逻辑：直连失败自动切加速通道。
 
 ---
 
-## ☁️ Cloudflare 版本 (Workers)
+## 架构：两套后端，一套 API
 
-`openboard-cf/` 是本项目的 Cloudflare 原生实现，适合不想维护服务器、希望全球边缘加速与按需付费的场景。
+```
+┌────────────────────────────────────────────────────┐
+│  WebSocket ──▶ ChatHub Durable Object（全局广播）   │
+│  /api/*    ──▶ Hono 路由（D1 + R2 + KV）            │
+│  其它路径   ──▶ Assets（index.html / admin.html）    │
+└────────────────────────────────────────────────────┘
+```
 
-| 原项目 | Cloudflare 版 | 说明 |
+| 原项目（FastAPI） | Cloudflare 版 | 为什么必须换 |
 |---|---|---|
 | FastAPI (Python) | **Hono** on Workers | Python Workers 无法运行 FastAPI（pydantic-core 为 Rust 扩展） |
 | SQLite `board.db` | **D1** | SQLite 方言，表结构原样迁移 |
@@ -96,21 +137,9 @@
 | bleach | 内置 HTML 清洗 | 等价于 `bleach.clean(text, tags=[], strip=True)` |
 | Jinja2 模板 | Workers Assets 静态托管 | `index.html` 本就不含模板变量，零改动搬运 |
 
-**部署形态**（单个 Worker，一次部署）：
-
-```
-┌────────────────────────────────────────────────────┐
-│  WebSocket ──▶ ChatHub Durable Object（全局广播）   │
-│  /api/*    ──▶ Hono 路由（D1 + R2 + KV）            │
-│  其它路径   ──▶ Assets（index.html / admin.html）    │
-└────────────────────────────────────────────────────┘
-```
-
-> ⚠️ **为什么不是 Pages**：Cloudflare 官方兼容性矩阵明确写着
-> `Durable Objects: Only available on Workers`。
-> 早期按 Pages Functions + 独立 DO Worker（`script_name` 跨引用）实现时，
-> 普通 HTTP 请求正常，但 **WebSocket 升级一律 500（`error code 1101`）** ——
-> 带 `webSocket` 属性的 101 响应无法穿过 Pages → DO 的服务绑定边界，
+> ⚠️ **为什么不是 Pages**：Cloudflare 官方兼容性矩阵明确写着 `Durable Objects: Only available on Workers`。
+> 早期按 Pages Functions + 独立 DO Worker（`script_name` 跨引用）实现时，普通 HTTP 请求正常，
+> 但 **WebSocket 升级一律 500（`error code 1101`）** —— 带 `webSocket` 属性的 101 响应无法穿过 Pages → DO 的服务绑定边界，
 > 且异常发生在运行时层，连 `try/catch` 都拦不住。
 > 改为单 Worker 后 DO 成为同脚本原生绑定，WebSocket 直通，且只需一次部署。
 > 静态资源请求在此形态下与 Pages 一样**不额外计费**。
@@ -127,60 +156,9 @@
 
 ---
 
-## ✨ 核心特性更新 (v6.0)
+## 部署详解
 
-### 📱 1. 全新原生安卓客户端 (OpenBoardAndroid)
-使用 **Kotlin + MVVM** 架构与 **Material Design** 全新打造的原生 Android 应用：
-- **⚡ WebSocket 实时通讯**：极低延迟的文字、图片及文件双向实时收发，实时展示对方“正在输入中...”状态。
-- **🔔 华为推送服务 (HMS Push) 系统级集成**：即使 App 在后台或被系统深度休眠，后端也会自动调度华为推送通道，确保消息实时提醒触达。（*注：v8.0.0 起已移除该依赖*）
-- **📝 长按操作气泡菜单**：支持在聊天气泡上长按呼出菜单，轻松执行“引用回复”、“复制”、“删除”或“撤回”操作。
-- **🔗 引用回复与平滑滚动定位**：点击消息中引用的历史消息内容，列表会自动平滑滚动并闪烁定位到被引用的原始消息位置。
-- **🖼️ 高清图片预览与保存**：点击聊天中的图片即可打开高清大图预览层，支持一键保存到系统相册。
-- **📇 好友名片推送**：完美兼容名片格式，支持在会话中一键分享好友名片，点击名片即可直接拉起好友资料交互。
-
-### 💻 2. Windows 客户端升级 (C++ WebView2 Desktop Client)
-基于 **C++ + Edge WebView2** 编译的极致轻量级 Windows 桌面端（体积仅约 **800KB**，后台内存占用极低）：
-- **⚙️ 一键开机自启**：系统托盘右键菜单集成“开机自启”设置项，一键写入或清除 Windows 注册表，带勾选状态自动同步。
-- **📥 精准隐藏与正常最小化**：
-  * 点击 **最小化** 按钮：窗口正常最小化到 Windows 任务栏（不消失），方便随时切换。
-  * 点击 **关闭 (X)** 按钮：窗口自动隐藏至系统右下角小托盘后台挂机，避免误关并维持后台消息监听。
-- **🔔 系统级 Toast 消息通知**：当有新消息且客户端处于后台时，调用 Windows 原生 API 弹出系统消息通知横幅，点击通知可自动还原并置顶激活窗口。
-- **✨ 任务栏与托盘双重闪烁**：当有未读消息时，任务栏图标与系统托盘图标同步闪烁，直至用户点击并激活窗口后自动恢复正常。
-
-### 🌐 3. 网页端（Web）重磅交互升级
-- **🪂 全局拖拽文件/图片上传**：实现全局拖拽感知机制，将文件拖入网页任意位置即可拉起磨砂遮罩覆盖层，松开鼠标即可一键完成上传并发送。
-- **📇 名片分享与快速社交**：消息输入框工具栏新增名片图标，点击可快捷推送好友名片（基于 `[user_card:username:nickname]` 协议）。接收端点击“查看个人资料”可直接跳转并向目标用户发起聊天或申请。
-
-### ⚙️ 4. 后端服务 (Backend) 安全与架构升级
-- **🛡️ 多设备安全并发限制（“强制下线”机制）**：
-  * 引入 `user_devices` 设备状态绑定表。
-  * 支持在网页端查看并管理登录设备；Android 推送设备记录保留最近 10 台，超出后自动撤销最旧 Session。
-- **🛡️ JWT 强加密通行证与 API 安全拦截**：免除频繁读库校验，大幅减轻数据库并发负载，对 `/admin` 等敏感管理接口实现后端直接校对 Cookie 拦截。
-- **🗃️ SQLite 自动回收连接**：通过依赖注入级别的 `get_db()` 自动生成器，确保每个 HTTP/WebSocket 请求完毕后强制自动关闭链接，彻底治愈 SQLite 锁表 `database is locked` 报错。
-
----
-
-## 📖 部署与使用教程
-
-本项目提供两套部署方式，**按需二选一**：
-
-- **方案 A｜Cloudflare Workers**（推荐）：免运维、全球边缘加速、按量付费
-- **方案 B｜自托管 Python 服务器**：完全私有、依赖可控、支持服务端图片处理
-
-### 方案 A：部署到 Cloudflare
-
-最简单的方式是直接跑仓库里的一键脚本：
-
-```bash
-cd openboard-cf
-npm install
-npm run setup         # 创建 D1 / R2 / KV 并把 id 自动写回 wrangler.toml
-npm run preflight     # 本地 38 项链路自检（不碰云端资源）
-npm run deploy        # npx wrangler deploy，一次搞定
-npx wrangler secret put JWT_SECRET   # 务必做，否则任何人都能伪造 token
-```
-
-下面是等价的手工分步说明。
+### 方案 A：Cloudflare（手工分步）
 
 #### A-1 准备
 
@@ -209,8 +187,7 @@ npx wrangler d1 execute openboard-db --remote --file=./schema.sql
 npx wrangler deploy
 ```
 
-静态资源、API 路由、Durable Object 全在同一个 Worker 里，
-**不存在分步顺序问题**，也不需要单独部署 DO。
+静态资源、API 路由、Durable Object 全在同一个 Worker 里，**不存在分步顺序问题**，也不需要单独部署 DO。
 
 #### A-4 设置密钥
 
@@ -250,20 +227,15 @@ npm run dev            # 完整 Worker（assets + API + DO）
 
 ### 方案 B：自托管 Python 服务端
 
-#### B-1 启动服务
+```bash
+python3 -m pip install -r requirements.txt
+chmod +x run.sh
+./run.sh          # Windows 直接双击 run.bat
+```
 
-服务端基于 Python 3.8+ 运行：
-
-* **Windows 部署**：直接双击运行根目录下的 **`run.bat`**。
-* **Linux / macOS 部署**：打开终端，执行以下指令：
-  ```bash
-  python3 -m pip install -r requirements.txt
-  chmod +x run.sh
-  ./run.sh
-  ```
 > **注**：`run.sh` 默认直接启动服务，以避免每次重启都重复检查和安装依赖。首次部署或更新依赖后请先执行安装命令。
 
-生产环境建议设置以下变量：
+生产环境建议设置：
 
 ```bash
 export JWT_SECRET="替换为足够长的随机字符串"
@@ -273,27 +245,33 @@ export JWT_SECRET="替换为足够长的随机字符串"
 
 > **注**：v8.0.0 起已彻底移除华为推送（HMS）依赖，无需再配置 `HMS_APP_ID` 与 `HMS_CLIENT_SECRET`。
 
-### 安卓客户端编译 (Android)
-1. 在 Android Studio 中导入 `OpenBoardAndroid` 目录。
-2. 在 `app/src/main/java/com/openboard/nativeapp/data/api/RetrofitClient.kt` 中修改 `BASE_URL` 为您的服务端 IP/域名。
-   * 方案 A 填 Worker 域名（如 `https://openboard.你的子域.workers.dev` 或绑定的自定义域）
-   * 方案 B 填自托管服务器地址（如 `http://192.168.1.100:5000`）
-3. 连接测试设备，编译运行即可。如需生成 release 签名安装包，可执行：
-   ```bash
-   ./gradlew assembleRelease
-   ```
+### 客户端编译
 
-### C++ 桌面端编译 (Windows)
-如果您需要重新编译桌面客户端，请确保系统已安装 GCC/MinGW 编译器，并运行以下编译指令：
+<details>
+<summary><b>Android</b></summary>
+
+1. 在 Android Studio 中导入 `OpenBoardAndroid` 目录。
+2. 在 `app/src/main/java/com/openboard/nativeapp/data/api/RetrofitClient.kt` 中修改 `BASE_URL`：
+   * 方案 A 填 Worker 域名（如 `https://openboard.你的子域.workers.dev`）
+   * 方案 B 填自托管服务器地址（如 `http://192.168.1.100:5000`）
+3. 连接测试设备编译运行，或 `./gradlew assembleRelease` 生成签名包。
+
+</details>
+
+<details>
+<summary><b>Windows 桌面端（C++ / MinGW）</b></summary>
+
 ```bash
-# 编译命令（需指定 webview2 依赖及 version 库）
 windres resource.rc -O coff -o resource.o
-g++ main.cpp resource.o -o OpenBoard.exe -Iwebview2_sdk/build/native/include -luser32 -lshell32 -lgdi32 -lole32 -lshlwapi -lversion -mwindows -std=c++17
+g++ main.cpp resource.o -o OpenBoard.exe -Iwebview2_sdk/build/native/include \
+  -luser32 -lshell32 -lgdi32 -lole32 -lshlwapi -lversion -mwindows -std=c++17
 ```
+
+</details>
 
 ### 发版：一条命令上传全部安装包
 
-每个版本的所有产物统一放在 `releases/<tag>/`，文件名必须带版本号，然后：
+每个版本的所有产物统一放在 `releases/<tag>/`，文件名必须带版本号：
 
 ```bash
 export GH_TOKEN=...                                  # 或预置在 /root/.openboard_gh_token（600 权限）
@@ -307,7 +285,7 @@ bash scripts/publish_release.sh v10.4.0              # 发布 / 补齐缺口
 - Release 不存在时自动创建，正文取该目录的 `RELEASE_NOTES.md`
 - **幂等**：同名附件已存在就跳过，所以「补传漏掉的包」和「首次发布」是同一条命令
 - 上传后逐个比对服务端文件大小，不一致直接报错退出，不会留下半个包
-- 要覆盖同名附件加 `--replace`；`releases/<tag>/.releaseignore` 可以排除冗余压缩包
+- 覆盖同名附件加 `--replace`；`releases/<tag>/.releaseignore` 可排除冗余压缩包
 
 每次发版必须齐的清单：
 
@@ -316,7 +294,7 @@ bash scripts/publish_release.sh v10.4.0              # 发布 / 补齐缺口
 | Android 客户端 | `OpenBoard-Client-vX.Y.Z.apk` | 本机 Gradle 或 CI（ubuntu，约 4 分钟） |
 | Android 管理端 | `OpenBoard-Admin-vX.Y.Z.apk` | 同上 |
 | HarmonyOS | `OpenBoard-vX.Y.Z-harmonyos-unsigned.hap` | 本机 `scripts/build_hap.sh`（约 25 秒） |
-| iOS | `OpenBoard-iOS-vX.Y.Z-Unsigned.ipa` | 仅 macOS + Xcode，或 CI（见下方限制） |
+| iOS | `OpenBoard-iOS-vX.Y.Z-Unsigned.ipa` | 仅 macOS + Xcode，或 CI |
 | Windows | `OpenBoard-Windows-vX.Y.Z.zip` | CI（windows-latest，约 1 分钟） |
 | Linux | `OpenBoard-Linux-vX.Y.Z.tar.gz` | CI（ubuntu，约 1 分钟） |
 
@@ -349,37 +327,74 @@ bash scripts/refresh_sha256.sh v10.4.0
 
 ---
 
-## 📂 项目结构
+## 项目结构
 
 ```text
 OpenBoard/
-├── OpenBoardAndroid/    # 原生 Kotlin 安卓客户端项目目录
+├── OpenBoardAndroid/    # 原生 Kotlin 安卓客户端
+├── OpenBoardHarmony/    # HarmonyOS (ArkTS) 客户端
 ├── OpenBoardFlutter/    # Flutter 客户端
-├── OpenBoardHarmony/    # HarmonyOS 客户端
+├── main.cpp             # Windows C++ WebView2 桌面端
+├── webview2_sdk/        # WebView2 依赖 SDK
 ├── app/                 # 后端核心业务包
-│   ├── config.py        # 全局配置中心 (JWT密钥)
-│   ├── database.py      # SQLite连接池用完自动回收器、数据种子化
-│   ├── auth.py          # JWT加解密与当前登录态/管理员权限拦截
-│   └── routes/          # 业务路由逻辑分区 (auth、messages、friends、groups、admin)
-├── main.cpp             # 现代 C++ WebView2 桌面客户端源码
-├── webview2_sdk/        # Windows C++ WebView2 所需依赖 SDK
-├── board.db             # 本地轻量级 SQLite 数据库 (已加入 gitignore)
-├── run.bat              # Windows 服务端一键自动部署脚本
-├── run.sh               # macOS / Linux 服务端一键自动部署脚本
-├── requirements.txt     # 依赖包清单
-├── templates/           # 精美前台网页界面模板 (Jinja2)
-│   ├── index.html       # 信语网页交互主页 (支持拖拽上传、名片展示)
-│   └── admin.html       # 🛡️ 信语 ROOT 系统管理后台
-└── openboard-cf/        # ☁️ Cloudflare Workers 版本
+│   ├── config.py        # 全局配置中心 (JWT 密钥)
+│   ├── database.py      # SQLite 连接池自动回收、数据种子化
+│   ├── auth.py          # JWT 加解密、登录态与管理员拦截
+│   └── routes/          # auth / messages / friends / groups / admin
+├── templates/           # Jinja2 模板（index.html / admin.html）
+├── run.bat / run.sh     # 一键启动脚本
+├── requirements.txt
+└── openboard-cf/        # ☁️ Cloudflare Workers 版本（线上跑的这套）
     ├── public/          # 静态前端（index.html / admin.html / game / static）
     ├── src/             # Worker 入口、Hono 路由、D1 封装、Web Crypto、Durable Object
-    ├── scripts/         # setup / deploy / preflight / 安卓回归 / 生产端到端测试
+    ├── scripts/         # setup / deploy / preflight / 回归测试
     ├── schema.sql       # D1 表结构
     ├── migrations/      # 旧 SQLite 数据导出脚本
-    └── wrangler.toml    # Worker 配置（单文件，含 assets / D1 / KV / R2 / DO）
+    └── wrangler.toml    # Worker 配置（assets / D1 / KV / R2 / DO）
 ```
 
----
+## 常见问题
 
-## 📄 开源协议
-本项目采用 [MIT License](https://opensource.org/licenses/MIT) 开源协议。欢迎提交 PR 或 Issue。
+<details>
+<summary><b>免费额度够几个人用？</b></summary>
+
+Workers 免费套餐每日 10 万请求、D1 每日 500 万行读取、R2 有 10 GB 存储额度。
+按小群的量级（几十人、每天几千条消息）完全跑得下。Durable Object 按活跃时长计费，空闲不计。
+
+真的用超了也不会突然停机扣费，而是返回错误 —— 换成 $5 的付费套餐基本就够很大一群人了。
+
+</details>
+
+<details>
+<summary><b>数据真的在我手里吗？</b></summary>
+
+在。消息存在你自己的 D1（或自托管时的 `board.db`），文件在你自己的 R2（或本地 `uploads/`）。
+随时可以用 `wrangler d1 export` 或直接拷 `board.db` 导出，不经过任何第三方。
+
+</details>
+
+<details>
+<summary><b>能不能用在公司内部 / 商用？</b></summary>
+
+MIT 协议，可以，包括闭源商用。唯一要求是保留版权声明。
+不过它定位是轻量小群聊，没有做审计合规、SSO、集群这些企业级能力。
+
+</details>
+
+<details>
+<summary><b>为什么版本号已经到 10.x？</b></summary>
+
+早期按每次改动的功能量递增版本号，迭代很快。功能上它还在 1.0 之前 —— 还在收敛，接口可能变。
+遇到问题直接提 issue，通常当天回。
+
+</details>
+
+## 参与贡献
+
+欢迎 PR 和 issue。开始之前请先看 [CONTRIBUTING.md](CONTRIBUTING.md)，里面写了本地怎么跑起来、两套后端为什么要保持 API 兼容。
+
+使用类问题请发 [Discussions](https://github.com/openboard-chat/openboard/discussions)，bug 走 [issue 模板](https://github.com/openboard-chat/openboard/issues/new/choose)。
+
+## 开源协议
+
+[MIT License](LICENSE) · 历史版本更新日志见 [CHANGELOG.md](CHANGELOG.md)

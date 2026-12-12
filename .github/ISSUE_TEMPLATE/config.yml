@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 使用问题 / 部署求助
+    url: https://github.com/openboard-chat/openboard/discussions
+    about: 不是 bug 的问题（怎么部署、能不能跑在 XX 上）请发到 Discussions，那边回复更快
+  - name: 🌐 在线体验
+    url: https://liuyan.luojunqi.xyz
+    about: 不用部署，注册就能试

@@ -1,0 +1,23 @@
+# 让 GitHub 正确识别语言构成
+# 没有这段时，webview2_sdk/ 的微软头文件会把整个仓库判成 HTML 项目
+
+* text=auto
+
+# 第三方 SDK / 依赖：不参与语言统计
+webview2_sdk/**                linguist-vendored
+webview2.zip                   linguist-vendored
+game/**                        linguist-vendored
+openboard-cf/public/static/**  linguist-vendored
+openboard-cf/public/game/**    linguist-vendored
+**/gradle/wrapper/**           linguist-vendored
+
+# 构建产物与二进制（只影响统计，不影响 git 追踪）
+*.apk   binary linguist-generated
+*.hap   binary linguist-generated
+*.ipa   binary linguist-generated
+*.exe   binary linguist-generated
+*.zip   binary linguist-generated
+*.o     binary linguist-generated
+*.ico   binary
+*.png   binary
+*.jpg   binary

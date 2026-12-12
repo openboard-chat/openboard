@@ -1,0 +1,79 @@
+name: 🐛 报告问题
+description: 客户端崩溃、消息收发异常、部署失败等具体问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 issue，避免重复。
+        部署类问题请附上 `wrangler.toml` 中**去掉密钥后**的相关片段。
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 出问题的端
+      description: 多个端同时出问题时选受影响最严重的一个，其余在正文里补充
+      options:
+        - Cloudflare Workers 后端（openboard-cf）
+        - 自托管 Python 后端（app/）
+        - Web 网页端
+        - Android 客户端
+        - HarmonyOS 客户端
+        - iOS 客户端
+        - Windows 桌面端
+        - Linux 桌面端
+        - 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本号
+      description: 见 Release 页面或 App 内「关于」
+      placeholder: v10.4.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开应用开始，一步步写清楚
+      placeholder: |
+        1. 打开 Web 端，登录测试账号
+        2. 手机切到后台 30 秒再切回
+        3. 界面一直显示「未连接」，刷新后才恢复
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为 / 实际行为
+      placeholder: 期望切回前台后 3 秒内自动重连，实际一直转圈
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志、截图或控制台报错
+      description: |
+        - 网页端：F12 → Console 的红色报错
+        - Workers：`npx wrangler tail` 的输出
+        - 自托管：启动服务的终端输出
+        没有可以留空，但截图往往能省一轮来回。
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我已在最新版本上复现过
+          required: true
+        - label: 我已搜索过现有 issue
+          required: true

@@ -1,0 +1,38 @@
+name: 💡 功能建议
+description: 希望增加的能力、想改掉的交互
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的是什么场景
+      description: 先说场景，再说方案。这一栏比下面那栏重要。
+      placeholder: 我们群里会用聊天传大文件，但现在手机上找历史文件要一直往上翻，很麻烦。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望它怎么做
+      placeholder: 聊天信息面板里加一个「文件」页签，按时间倒序列出这个会话里所有文件。
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现在你是怎么绕过去的
+      description: 说明这个需求真实存在，而不是想象出来的
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 涉及范围
+      options:
+        - label: 需要改后端（openboard-cf 或 app/）
+        - label: 需要改多个客户端
+        - label: 只改一个客户端
+        - label: 愿意提 PR
