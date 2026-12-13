@@ -3,13 +3,15 @@
 
 * text=auto
 
-# 第三方 SDK / 依赖：不参与语言统计
+# 第三方 SDK / 依赖 / 内置小游戏资源：不参与语言统计
 webview2_sdk/**                linguist-vendored
 webview2.zip                   linguist-vendored
-game/**                        linguist-vendored
-openboard-cf/public/static/**  linguist-vendored
-openboard-cf/public/game/**    linguist-vendored
 **/gradle/wrapper/**           linguist-vendored
+static/vendor/**               linguist-vendored
+openboard-cf/public/static/**  linguist-vendored
+# 内置 HTML5 小游戏库（game/library）在各端都有副本，共 3.6MB HTML
+**/game/**                    linguist-vendored
+**/rawfile/game/**            linguist-vendored
 
 # 构建产物与二进制（只影响统计，不影响 git 追踪）
 *.apk   binary linguist-generated
