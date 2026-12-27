@@ -53,7 +53,8 @@ class UsersFragment : Fragment() {
             onClick = { user ->
                 (activity as? MainActivity)?.navigateToChat(roomId = 0, roomName = displayNameOf(user), targetUser = user.username)
             },
-            onLongClick = { user -> showRemarkDialog(user) }
+            // 文件传输助手不是好友关系，给它设备注会被服务端 404 拒掉
+            onLongClick = { user -> if (user.username != "filehelper") showRemarkDialog(user) }
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.adapter = adapter
