@@ -71,7 +71,7 @@ async def get_friends(current_user = Depends(get_current_user), db = Depends(get
             UNION
             SELECT user_a FROM friends WHERE user_b=?
         )
-        ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname) ASC
+        ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname, u.username) ASC
     """, (current_user['username'], current_user['username'], current_user['username'])).fetchall()
     
     friends = [dict(r) for r in rows]

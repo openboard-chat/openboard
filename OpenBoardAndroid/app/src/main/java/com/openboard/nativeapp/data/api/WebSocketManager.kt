@@ -51,7 +51,7 @@ object WebSocketManager {
             return
         }
 
-        disconnect()
+        closeSocket()
         manualClosed = false
 
         val baseUrl = RetrofitClient.getBaseUrl()
@@ -110,6 +110,15 @@ object WebSocketManager {
     fun disconnect() {
         manualClosed = true
         reconnectAttempt = 0
+        closeSocket()
+    }
+
+    /**
+     * 只关连接，不动 reconnectAttempt。
+     * 之前 connect() 直接调 disconnect()，而 disconnect() 会把计数清零，
+     * 于是每次重连都把退避打回 2 秒 —— 指数退避形同虚设，弱网下每 2 秒敲一次服务器。
+     */
+    private fun closeSocket() {
         handler.removeCallbacks(reconnectRunnable)
         webSocket?.close(1000, "Normal closure")
         webSocket = null

@@ -87,7 +87,7 @@ friendRoutes.get('/friends', requireAuth, async (c) => {
         UNION
         SELECT user_a FROM friends WHERE user_b=?
       )
-      ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname) ASC`,
+      ORDER BY COALESCE(NULLIF(r.remark, ''), u.nickname, u.username) ASC`,
     user.username,
     user.username,
     user.username,
@@ -109,7 +109,12 @@ friendRoutes.put('/friends/:username/remark', requireAuth, async (c) => {
   const user = c.get('user');
   const target = c.req.param('username') as string;
   const body = await c.req.json<{ remark?: string }>().catch(() => ({} as { remark?: string }));
-  const remark = cleanText(body.remark || '', 64).trim();
+  // ⚠️ 备注不能用 cleanText：它会 escapeHtml，存进库的就是 &amp;，
+  // 前端输出时再转义一次就成了 &amp;amp; —— 用户输入 "Tom & Jerry"
+  // 会看到 "Tom &amp; Jerry"。备注是纯文本字段，只去控制字符、按码点截断，
+  // 转义交给各端输出时做（网页 escapeHtml / Android TextView / ArkUI Text）。
+  const raw = (body.remark || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const remark = [...raw].slice(0, 64).join('');
 
   if (!target) return c.json({ detail: '缺少用户名' }, 400);
   if (target === user.username) return c.json({ detail: '不能给自己设备注' }, 400);
