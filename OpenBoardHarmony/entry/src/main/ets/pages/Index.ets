@@ -293,6 +293,7 @@ struct Index {
    */
   @State uploadProgress: number = -1;
   @State uploadingName: string = "";
+  private uploadRevision: number = 0;
   private uploadRequest: http.HttpRequest | null = null;
 
   // Chat Data
@@ -375,6 +376,7 @@ struct Index {
 
   @State avatarModalVisible: boolean = false;
   @State newAvatarVal: string = "";
+  private avatarRevision: number = 0;
   @State currentUserAvatar: string = "";
 
   // List of quick emojis
@@ -440,7 +442,7 @@ struct Index {
   }
 
   // Save local settings to Preferences
-  saveLocalSettings() {
+  async saveLocalSettings(): Promise<void> {
     try {
       let pref = dataPreferences.getPreferencesSync(getContext(this), { name: "OpenBoardPref" });
       pref.putSync("serverUrl", this.serverUrl);
@@ -451,7 +453,7 @@ struct Index {
       pref.putSync("currentUsername", this.currentUsername);
       pref.putSync("currentUserNickname", this.currentUserNickname);
       pref.putSync("currentUserAvatar", this.currentUserAvatar);
-      pref.flushSync();
+      await pref.flush();
     } catch (e) {
       console.error("Failed to save local settings");
     }
@@ -790,6 +792,20 @@ struct Index {
     return base64;
   }
 
+  private async readSelectedFile(uri: string): Promise<ArrayBuffer> {
+    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    try {
+      const stat: fs.Stat = await fs.stat(file.fd);
+      const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
+      if (stat.size > 0 && await fs.read(file.fd, buffer) !== stat.size) {
+        throw new Error("文件读取不完整");
+      }
+      return buffer;
+    } finally {
+      await fs.close(file);
+    }
+  }
+
   // Open photo picker to select avatar
   selectAvatarFromGallery() {
     try {
@@ -797,16 +813,11 @@ struct Index {
       photoPicker.select({
         MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE,
         maxSelectNumber: 1
-      }).then((result: picker.PhotoSelectResult) => {
+      }).then(async (result: picker.PhotoSelectResult): Promise<void> => {
         if (result && result.photoUris && result.photoUris.length > 0) {
-          let uri = result.photoUris[0];
-          
-          let file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-          let stat = fs.statSync(file.fd);
-          let buffer = new ArrayBuffer(stat.size);
-          fs.readSync(file.fd, buffer);
-          fs.closeSync(file);
-          
+          const revision: number = ++this.avatarRevision;
+          const buffer: ArrayBuffer = await this.readSelectedFile(result.photoUris[0]);
+          if (!this.avatarModalVisible || revision !== this.avatarRevision) return;
           let base64Str = this.arrayBufferToBase64(buffer);
           this.newAvatarVal = `data:image/png;base64,${base64Str}`;
           promptAction.showToast({ message: "本地图片选择成功" });
@@ -822,6 +833,7 @@ struct Index {
   // Update Avatar API
   updateAvatarApi() {
     if (!this.newAvatarVal.trim()) return;
+    this.avatarRevision++;
     let httpRequest = http.createHttp();
     httpRequest.request(
       `${this.serverUrl}/api/user/profile`,
@@ -2118,14 +2130,25 @@ struct Index {
   }
 
   // Combine and upload file using multipart form data
-  uploadFileAndSend(uri: string, filename: string, isImage: boolean) {
+  async uploadFileAndSend(uri: string, filename: string, isImage: boolean): Promise<void> {
+    const token: string = this.token;
+    const serverUrl: string = this.serverUrl;
+    const roomId: number = this.activeRoomId;
+    const targetUser: string = this.activeTargetUser;
+    const revision: number = ++this.uploadRevision;
     try {
-      let file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-      let stat = fs.statSync(file.fd);
-      let buffer = new ArrayBuffer(stat.size);
-      fs.readSync(file.fd, buffer);
-      fs.closeSync(file);
-      
+      this.uploadRequest = null;
+      this.uploadingName = filename;
+      this.uploadProgress = 0;
+
+      const buffer: ArrayBuffer = await this.readSelectedFile(uri);
+      if (revision !== this.uploadRevision) return;
+      if (this.token !== token || this.serverUrl !== serverUrl ||
+        this.activeRoomId !== roomId || this.activeTargetUser !== targetUser) {
+        this.cancelUpload();
+        return;
+      }
+
       let boundary = "----WebKitFormBoundaryHarmonyOS" + Date.now().toString(16);
       let headerStr = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${isImage ? 'image/png' : 'application/octet-stream'}\r\n\r\n`;
       let footerStr = `\r\n--${boundary}--\r\n`;
@@ -2138,17 +2161,13 @@ struct Index {
       combined.set(new Uint8Array(buffer), headerBuf.byteLength);
       combined.set(new Uint8Array(footerBuf), headerBuf.byteLength + buffer.byteLength);
 
-      // 上传前把进度条点亮
-      this.uploadingName = filename;
-      this.uploadProgress = 0;
-      
-      let httpRequest = http.createHttp();
+      const httpRequest: http.HttpRequest = http.createHttp();
       this.uploadRequest = httpRequest;
 
       // dataSendProgress 是网络层真实发包进度，不是假的定时器动画。
       // 只增不减，避免多段回调乱序时进度条来回抖。
       httpRequest.on('dataSendProgress', (info: http.DataSendProgressInfo) => {
-        if (info && info.totalSize > 0) {
+        if (this.uploadRequest === httpRequest && info && info.totalSize > 0) {
           let pct: number = Math.floor(info.sendSize * 100 / info.totalSize);
           // 99 封顶：剩下的 1% 留给服务器处理和响应
           if (pct > this.uploadProgress) {
@@ -2176,6 +2195,8 @@ struct Index {
           this.uploadProgress = -1;
           this.uploadingName = "";
 
+          if (this.token !== token || this.serverUrl !== serverUrl ||
+            this.activeRoomId !== roomId || this.activeTargetUser !== targetUser) return;
           if (!err && (data.responseCode === 200 || data.responseCode === 201)) {
             try {
               let res = JSON.parse(data.result as string) as Record<string, string>;
@@ -2200,6 +2221,7 @@ struct Index {
         }
       );
     } catch(e) {
+      if (revision !== this.uploadRevision) return;
       this.uploadProgress = -1;
       this.uploadingName = "";
       this.uploadRequest = null;
@@ -2209,6 +2231,7 @@ struct Index {
 
   /** 取消正在进行的上传 */
   cancelUpload() {
+    this.uploadRevision++;
     if (this.uploadRequest) {
       let req = this.uploadRequest;
       this.uploadRequest = null; // 先断引用，迟到回调会被身份判断挡掉
@@ -2321,6 +2344,7 @@ struct Index {
 
   // Capture photo for avatar replacement
   takePhotoForAvatar() {
+    this.avatarRevision++;
     try {
       let mContext = getContext(this) as common.UIAbilityContext;
       let pickerProfile: cameraPicker.PickerProfile = {
@@ -2414,22 +2438,33 @@ struct Index {
 
   // Decode QR code from image URI using @ohos/zxing pure JS decoder
   async decodeQrCodeFromUri(uri: string): Promise<string> {
-    let file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-    let imageSource = image.createImageSource(file.fd);
-    let decodingOptions: image.DecodingOptions = {
-      editable: true,
-      desiredPixelFormat: 3, // RGBA_8888
-    };
-    let pixelMap = await imageSource.createPixelMap(decodingOptions);
-    fs.closeSync(file.fd);
-
-    let width = pixelMap.getImageInfoSync().size.width;
-    let height = pixelMap.getImageInfoSync().size.height;
-    let num = pixelMap.getPixelBytesNumber();
-    let arrayBuffer = new ArrayBuffer(num);
-    await pixelMap.readPixelsToBuffer(arrayBuffer);
-    pixelMap.release();
-    imageSource.release();
+    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    let width: number;
+    let height: number;
+    let arrayBuffer: ArrayBuffer;
+    try {
+      const imageSource: image.ImageSource = image.createImageSource(file.fd);
+      try {
+        const decodingOptions: image.DecodingOptions = {
+          editable: true,
+          desiredPixelFormat: 3, // RGBA_8888
+        };
+        const pixelMap: image.PixelMap = await imageSource.createPixelMap(decodingOptions);
+        try {
+          const size: image.Size = pixelMap.getImageInfoSync().size;
+          width = size.width;
+          height = size.height;
+          arrayBuffer = new ArrayBuffer(pixelMap.getPixelBytesNumber());
+          await pixelMap.readPixelsToBuffer(arrayBuffer);
+        } finally {
+          await pixelMap.release();
+        }
+      } finally {
+        await imageSource.release();
+      }
+    } finally {
+      await fs.close(file);
+    }
 
     let int32Array = new Int32Array(arrayBuffer);
     let luminanceSource = new RGBLuminanceSource(int32Array, width, height);
@@ -4756,7 +4791,10 @@ struct Index {
             TextInput({ text: this.newAvatarVal, placeholder: "或输入网络图片URL/Base64" })
               .width("100%")
               .height(45)
-              .onChange((val: string) => this.newAvatarVal = val)
+              .onChange((val: string) => {
+                this.avatarRevision++;
+                this.newAvatarVal = val;
+              })
 
             Row({ space: 12 }) {
               Button("取消")
@@ -4764,6 +4802,7 @@ struct Index {
                 .height(40)
                 .backgroundColor(Color.Gray)
                 .onClick(() => {
+                  this.avatarRevision++;
                   this.avatarModalVisible = false;
                   this.newAvatarVal = "";
                 })
